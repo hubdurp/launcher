@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "hubdurp_title",
+  "version": "1.0.0",
+  "name": "Titre du HUB",
+  "description": "Donne a la fenetre du jeu le nom du serveur lance depuis le launcher du HUB.",
+  "environment": "client",
+  "mixins": ["hubdurp_title.mixins.json"],
+  "depends": { "fabricloader": ">=0.16.0", "minecraft": ">=26.1" }
+}

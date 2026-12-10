@@ -1,0 +1,130 @@
+{
+  "instances": [
+    {
+      "id": "elysium",
+      "name": "Elysium",
+      "tagline": "",
+      "accent": "#3d9bff",
+      "minecraft": "26.3",
+      "loader": "0.19.5",
+      "packBaseUrl": "",
+      "server": null,
+      "logo": "img/elysium-logo.png",
+      "titleImage": "img/elysium-titre.png",
+      "background": "img/elysium-fond.png",
+      "gradient": [
+        "#16243f",
+        "#0b1220"
+      ],
+      "description": "",
+      "account": "hub"
+    },
+    {
+      "id": "everglades",
+      "name": "Everglades",
+      "tagline": "Civilisation",
+      "accent": "#c9a961",
+      "minecraft": "26.3",
+      "loader": "0.19.5",
+      "packBaseUrl": "",
+      "server": null,
+      "logo": "img/everglades-logo.png",
+      "titleImage": null,
+      "background": "img/everglades-fond.jpg",
+      "gradient": [
+        "#233524",
+        "#0e1a10"
+      ],
+      "description": "Civilisation et exploration en forêt.",
+      "account": "hub"
+    },
+    {
+      "id": "lastlife",
+      "name": "LastLife",
+      "tagline": "Cité 8",
+      "accent": "#d13b3b",
+      "minecraft": "26.3",
+      "loader": "0.19.5",
+      "packBaseUrl": "",
+      "server": null,
+      "logo": "img/lastlife-logo.jpg",
+      "titleImage": null,
+      "background": "img/lastlife-fond.jpg",
+      "gradient": [
+        "#2e2422",
+        "#140f0e"
+      ],
+      "description": "Survie sous occupation, dans la Cité 8.",
+      "account": "hub"
+    },
+    {
+      "id": "metro",
+      "name": "Métro",
+      "tagline": "End of the Line",
+      "accent": "#9aa7b8",
+      "minecraft": "26.3",
+      "loader": "0.19.5",
+      "packBaseUrl": "",
+      "server": null,
+      "logo": "img/metro-logo.png",
+      "titleImage": "img/metro-titre.png",
+      "background": null,
+      "gradient": [
+        "#242a33",
+        "#0e1116"
+      ],
+      "description": "Les tunnels, après la surface.",
+      "account": "hub"
+    }
+  ],
+  "social": [
+    {
+      "label": "Site du HUB",
+      "url": "https://hubdurp.fr",
+      "icon": "globe"
+    },
+    {
+      "label": "Discord du HUB",
+      "url": "https://discord.gg/F5y9sqz5UT",
+      "icon": "discord"
+    }
+  ],
+  "auth": {
+    "mode": "hub",
+    "premiumOnly": true,
+    "hubUrl": "https://hubdurp.fr",
+    "baseUrl": "https://auth.hubdurp.fr",
+    "clientId": "0abdee39-09ee-4832-9a93-dd11b344346a"
+  },
+  "ram": {
+    "min": 2,
+    "max": 6
+  },
+  "archiveThreshold": 0.3,
+  "concurrency": 10,
+  "keepFolders": [
+    "resourcepacks",
+    "shaderpacks",
+    "screenshots",
+    "logs",
+    "saves",
+    "config"
+  ],
+  "strictFolders": [
+    "mods"
+  ],
+  "ui": {
+    "baseUrl": "https://dl.example.fr/ui",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAwlksTVvo39kPMWcvl0cpH4I9xCJkpMDUuU01SYWlajM=\n-----END PUBLIC KEY-----\n"
+  },
+  "news": [],
+  "discord": "https://discord.gg/F5y9sqz5UT",
+  "discordPresence": {
+    "appId": "1473713165987614782",
+    "logo": "https://hubdurp.fr/apple-icon.png",
+    "buttons": [
+      { "label": "Jouer aussi", "url": "https://hubdurp.fr/jouer" },
+      { "label": "Discord du HUB", "url": "https://discord.gg/F5y9sqz5UT" }
+    ]
+  }
+}

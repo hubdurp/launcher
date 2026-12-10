@@ -1,0 +1,260 @@
+[
+  {
+    "version": "0.1.57",
+    "date": "2026-12-11",
+    "items": [
+      "Un téléchargement très lent repart tout seul sur une nouvelle connexion.",
+      "La barre d’installation affiche « Connexion lente » avec le débit réel.",
+      "Désinstaller un serveur avec ses mondes demande une confirmation. Les mondes partent dans la corbeille.",
+      "Sécurité renforcée du launcher."
+    ]
+  },
+  {
+    "version": "0.1.56",
+    "date": "2026-12-10",
+    "items": [
+      "Les réglages changés en jeu, comme la limite d’images par seconde, restent après un redémarrage."
+    ]
+  },
+  {
+    "version": "0.1.55",
+    "date": "2026-12-09",
+    "items": [
+      "Les onglets d’un serveur ne se bloquent plus quand on reclique sur l’onglet ouvert."
+    ]
+  },
+  {
+    "version": "0.1.54",
+    "date": "2026-12-09",
+    "items": [
+      "Les serveurs qui demandent beaucoup de mémoire ont leur propre réglage, dans Paramètres du jeu."
+    ]
+  },
+  {
+    "version": "0.1.53",
+    "date": "2026-12-07",
+    "items": [
+      "Les serveurs en Minecraft 1.21 se lancent."
+    ]
+  },
+  {
+    "version": "0.1.52",
+    "date": "2026-12-03",
+    "items": [
+      "Interface plus arrondie.",
+      "Le bouton Mettre à jour tient sur une ligne.",
+      "Cartes de la bibliothèque mieux détachées du fond."
+    ]
+  },
+  {
+    "version": "0.1.51",
+    "date": "2026-12-02",
+    "items": [
+      "Découverte : cartes plus grandes, images des serveurs qui défilent au survol.",
+      "Bouton Voir sur le site sur la vitrine.",
+      "Bibliothèque en liste : image du serveur, logo et taille mieux présentés.",
+      "Cartes de la bibliothèque : logo en bas à gauche, l’image reste visible."
+    ]
+  },
+  {
+    "version": "0.1.50",
+    "date": "2026-12-02",
+    "items": [
+      "Textes de l’interface relus et simplifiés.",
+      "Boutons plus clairs."
+    ]
+  },
+  {
+    "version": "0.1.49",
+    "date": "2026-12-02",
+    "items": [
+      "Badges de profil liés à tes rôles sur le Discord du HUB.",
+      "Logos des serveurs sans fond dans la barre latérale.",
+      "Page Compte : le nom ne chevauche plus la bannière."
+    ]
+  },
+  {
+    "version": "0.1.48",
+    "date": "2026-12-02",
+    "items": [
+      "Messages : barre d’actions au survol (réactions rapides, répondre, transférer, copier, modifier, supprimer).",
+      "Transfert d’un message vers d’autres conversations.",
+      "Carte de profil au clic sur un joueur : bio, badge, partie en cours, amis en commun, message direct.",
+      "Événements répétés du fil regroupés sur une ligne."
+    ]
+  },
+  {
+    "version": "0.1.47",
+    "date": "2026-12-02",
+    "items": [
+      "Sécurité renforcée : connexion par code à usage unique, fichiers et liens contrôlés, page encore mieux isolée.",
+      "Textes de l’interface plus courts, au tutoiement.",
+      "Le bouton Jouer ne se décale plus au lancement.",
+      "Plus de pages superposées en changeant vite de page.",
+      "Découverte : mention Gratuit retirée."
+    ]
+  },
+  {
+    "version": "0.1.46",
+    "date": "2026-12-02",
+    "items": [
+      "Sécurité : mises à jour du launcher signées, fichiers des serveurs contrôlés, page isolée du système.",
+      "Electron 45.",
+      "Logo de groupe : appliqué seulement à l’enregistrement.",
+      "Clair et sombre gardent ton thème coloré.",
+      "Échap ferme la cloche, le profil, la visite et l’accueil.",
+      "Corrections d’affichage : interface qui remontait sous la barre du haut, Santé du jeu, bouton Mettre à jour, palette, petites largeurs."
+    ]
+  },
+  {
+    "version": "0.1.45",
+    "date": "2026-12-02",
+    "items": [
+      "Page Compte : avatar, bannière, bio, badge de couleur, statut et confidentialité.",
+      "Messages : galerie des captures du jeu par serveur et par session, jusqu’à 4 par envoi.",
+      "Groupes : logo avec icône et couleur.",
+      "Fiche d’un ami avec sa bannière, son badge et sa bio.",
+      "Thème Hub plus doux, surfaces assorties au fond.",
+      "Partage d’écran retiré."
+    ]
+  },
+  {
+    "version": "0.1.44",
+    "date": "2026-12-02",
+    "items": [
+      "Messages : images, captures du jeu, partage d’écran, invitations Discord, réponses, réactions, modification et suppression.",
+      "Groupes sur invitation, et réglages pour les demandes d’amis et les invitations.",
+      "Page du serveur : onglets Édition et mods, Shaders et packs, Performances revues, Paramètres du jeu.",
+      "Désinstaller un serveur en gardant mondes et captures, et déplacer le dossier des données.",
+      "Zone de notification et démarrage avec Windows.",
+      "Taille de la fenêtre du jeu, réinitialisation de l’affichage après un plantage.",
+      "Les nouvelles versions des serveurs se préparent pendant la partie.",
+      "Découverte et barre latérale revues."
+    ]
+  },
+  {
+    "version": "0.1.43",
+    "date": "2026-12-01",
+    "items": [
+      "Découverte : cartes revues, avec un résumé court, le genre du serveur et les joueurs en ligne.",
+      "Apparence : les aperçus des thèmes s’affichent de nouveau.",
+      "Mises à jour : une version sortie pendant que le launcher est ouvert remplace celle déjà téléchargée.",
+      "Icône de l’application corrigée : plus coupée en deux dans l’explorateur et la barre des tâches."
+    ]
+  },
+  {
+    "version": "0.1.42",
+    "date": "2026-12-01",
+    "items": [
+      "Amis : groupes et messages, avec les non lus sur l’entrée Amis.",
+      "Réglages du jeu : distance d’affichage et de simulation, limite d’images par seconde, plein écran, ramasse-miettes, préréglages.",
+      "Console du jeu en direct dans l’onglet Performances.",
+      "Téléchargements : pause, reprise, annulation, fichiers en cours et santé du jeu dans le tiroir.",
+      "Choix de l’édition à la première installation : complète, légère ou personnalisée.",
+      "En jeu, le bouton Jouer devient Arrêter le jeu.",
+      "Cartes : taille du serveur et pastille des joueurs en ligne plus discrète."
+    ]
+  },
+  {
+    "version": "0.1.41",
+    "date": "2026-12-01",
+    "items": [
+      "Cartes des serveurs : fond teinté à la couleur du serveur, logo mis en valeur, logo flouté en fond quand le serveur n’a pas d’image.",
+      "Les logos sans fond s’affichent sans cadre.",
+      "Page serveur : la pastille « HUB du RP » n’est plus coupée."
+    ]
+  },
+  {
+    "version": "0.1.40",
+    "date": "2026-12-01",
+    "items": [
+      "Interface revue : bibliothèque en cartes, page serveur avec bannière et onglets, paramètres en panneaux.",
+      "Filtres de la bibliothèque : favoris, installés, non installés, tri et vue en liste.",
+      "Accueil guidé plus court ; les notes de version attendent la fin de l’accueil et de la visite.",
+      "Barres de défilement aux couleurs du thème."
+    ]
+  },
+  {
+    "version": "0.1.39",
+    "date": "2026-12-01",
+    "items": [
+      "Nouvelle interface : barre latérale, Bibliothèque, Découverte, recherche rapide (Ctrl K) et barre d’activité.",
+      "Page serveur en onglets : aperçu et nouveautés, mods et packs, performances en direct, réglages du jeu.",
+      "Amis : recherche par pseudo Discord ou Minecraft, demandes, statut, et Rejoindre sur le serveur d’un ami.",
+      "Thèmes : sombre, clair, comme Windows, neuf thèmes et un studio de couleurs.",
+      "Notifications dans la cloche et sur le bureau de Windows, réglables par serveur.",
+      "Paramètres : mises à jour, téléchargements simultanés, limite de vitesse, matériel du PC.",
+      "En cas de plantage : réparer, ouvrir ou partager le journal depuis le bandeau.",
+      "Accueil guidé au premier lancement."
+    ]
+  },
+  {
+    "version": "0.1.38",
+    "date": "2026-11-23",
+    "items": [
+      "La protection ajoutée en 0.1.37 ne s’applique plus qu’aux serveurs qui la demandent. Les autres serveurs se lancent exactement comme avant."
+    ]
+  },
+  {
+    "version": "0.1.37",
+    "date": "2026-11-23",
+    "items": [
+      "Aucun programme extérieur ne peut plus se greffer sur Minecraft pendant la partie."
+    ]
+  },
+  {
+    "version": "0.1.36",
+    "date": "2026-11-19",
+    "items": [
+      "Un fichier du jeu manquant (par exemple une langue) est retéléchargé au lancement. Le changement de langue fonctionne de nouveau."
+    ]
+  },
+  {
+    "version": "0.1.35",
+    "date": "2026-11-19",
+    "items": [
+      "Le trait sous l’onglet actif (Actualités, Serveurs) prend la largeur du mot."
+    ]
+  },
+  {
+    "version": "0.1.34",
+    "date": "2026-11-19",
+    "items": [
+      "Une nouvelle version du modpack s’annonce dans les minutes qui suivent sa publication, sans redémarrer le launcher.",
+      "Le launcher cherche ses propres mises à jour toutes les 30 minutes au lieu de 6 heures."
+    ]
+  },
+  {
+    "version": "0.1.33",
+    "date": "2026-11-19",
+    "items": [
+      "Statut Discord : le bouton « Jouer aussi » mène à la page hubdurp.fr/jouer."
+    ]
+  },
+  {
+    "version": "0.1.32",
+    "date": "2026-11-15",
+    "items": [
+      "Discord affiche le nom du serveur sur lequel tu joues, par exemple « Joue à Everglades », avec le Hub du RP en description.",
+      "Launcher ouvert, hors partie : « Hub du RP - Launcher »."
+    ]
+  },
+  {
+    "version": "0.1.31",
+    "date": "2026-11-12",
+    "items": [
+      "Ton profil Discord affiche le serveur sur lequel tu joues, avec son logo. Tu peux le désactiver dans les paramètres.",
+      "Quoi de neuf : les nouveautés du modpack s’affichent avant la mise à jour, puis dans une petite fenêtre une fois installée. Le launcher affiche aussi ses nouveautés.",
+      "Tes mods personnels se mettent à jour en un clic avec Modrinth.",
+      "Packs de textures et shaders : ajoute-les dans la fenêtre Mods, ou reprends-les d’un autre launcher ou d’un autre serveur.",
+      "Quand le jeu plante, le launcher explique la cause plus souvent, et dit si un de tes mods est en cause."
+    ]
+  },
+  {
+    "version": "0.1.30",
+    "date": "2026-11-12",
+    "items": [
+      "Fenêtre Mods : mods facultatifs du serveur, et tes propres mods si le serveur les accepte."
+    ]
+  }
+]

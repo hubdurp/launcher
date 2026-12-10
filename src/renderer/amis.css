@@ -1,0 +1,845 @@
+/* Page Amis (amis.js). Autonome : seulement les jetons du theme, avec une
+   valeur de repli pour chacun, afin de rester lisible si l'un manque. Les
+   jetons changent avec le theme : rien de code en dur pour le clair ou le sombre. */
+
+/* La visionneuse, la fenetre de transfert et la carte de profil vivent dans <body> : memes jetons. */
+.amis, .amis-calque, .amis-pcarte {
+  --a-bg: var(--card-bg, rgba(0, 0, 0, .55));
+  --a-2: var(--card-2, #191b1f);
+  --a-hover: var(--hover, #202328);
+  --a-line: var(--line, rgba(255, 255, 255, .09));
+  --a-line-2: var(--line-2, rgba(255, 255, 255, .16));
+  --a-text: var(--text, #f2f4f8);
+  --a-muted: var(--muted, #a7adbd);
+  --a-dim: var(--dim, var(--muted, #8a90a0));
+  --a-acc: var(--acc, var(--hub, #96e9e6));
+  --a-acc-ink: var(--acc-ink, var(--hub-ink, #263635));
+  --a-pop: var(--pop, #0e1014);
+}
+
+.amis {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  max-width: 1152px;
+  color: var(--a-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.amis[hidden] { display: none; }
+
+/* Sans conteneur fourni : panneau par-dessus le launcher. */
+.amis-panneau {
+  position: fixed;
+  inset: 48px 24px 24px;
+  z-index: 50;
+  margin: 0 auto;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+
+:where(.amis button) { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+.amis button:disabled { cursor: default; opacity: .55; }
+.amis b { font-weight: 700; }
+.amis small { font-size: 11px; font-weight: 600; color: var(--a-muted); }
+.amis-dim { color: var(--a-dim); }
+
+/* ------------------------------------------------------------ en-tete */
+
+.amis-tete { display: flex; align-items: center; gap: 10px; }
+.amis-moi { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.amis-moi-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.amis-moi-txt > b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amis-moi-ligne { display: flex; align-items: center; gap: 6px; }
+.amis-statut-choix { position: relative; }
+
+.amis-ajout { position: relative; width: 340px; flex: 0 1 340px; }
+
+.amis-champ {
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--a-line);
+  background: var(--a-2);
+  color: var(--a-text);
+  font: inherit;
+  outline: none;
+}
+.amis-champ::placeholder { color: var(--a-dim); font-weight: 600; }
+.amis-champ:hover { border-color: var(--a-line-2); }
+.amis-champ:focus { border-color: var(--a-acc); }
+.amis-statut { width: 220px; height: 24px; }
+
+.amis-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-2);
+  white-space: nowrap;
+}
+.amis-btn:not(:disabled):hover { background: var(--a-hover); }
+.amis-mini { height: 24px; padding: 0 8px; font-size: 11.5px; display: inline-flex; align-items: center; gap: 6px; }
+.amis-icone { width: 28px; padding: 0; font-size: 14px; }
+.amis-plein { background: var(--a-acc); color: var(--a-acc-ink); border-color: transparent; }
+.amis-plein:not(:disabled):hover { background: var(--a-acc); filter: brightness(1.08); }
+.amis-danger { color: var(--off, #e05c5c); border-color: var(--off, #e05c5c); }
+
+/* Menus flottants : statut et resultats de recherche. */
+.amis-menu, .amis-resultats {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .35);
+}
+.amis-menu { left: 0; width: 180px; display: flex; flex-direction: column; }
+.amis-menu[hidden], .amis-resultats[hidden] { display: none; }
+.amis-menu-item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 8px; text-align: left; }
+.amis-menu-item:hover, .amis-menu-item.actif { background: var(--a-hover); }
+.amis-resultats { left: 0; right: 0; max-height: 320px; overflow-y: auto; }
+
+.amis-erreur {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--off, #e05c5c);
+  color: var(--a-text);
+  background: var(--a-bg);
+}
+.amis-erreur[hidden] { display: none; }
+
+/* -------------------------------------------------------------- grille */
+
+.amis-grille {
+  display: grid;
+  grid-template-columns: minmax(240px, 5fr) 7fr;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 420px;
+}
+
+.amis-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line);
+  background: var(--a-bg);
+}
+
+.amis-onglets { display: flex; gap: 4px; }
+.amis-onglet { flex: 1; height: 28px; border-radius: 8px; color: var(--a-muted); }
+.amis-onglet:hover { background: var(--a-hover); color: var(--a-text); }
+.amis-onglet.actif { background: var(--a-2); color: var(--a-text); box-shadow: inset 0 0 0 1px var(--a-line-2); }
+
+.amis-compte { color: var(--a-dim); font-size: 11px; margin-left: 2px; }
+.amis-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--a-acc);
+  color: var(--a-acc-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.amis-liste { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.amis-titre { margin: 6px 2px 2px; color: var(--a-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.amis-titre:first-child { margin-top: 0; }
+
+.amis-ligne { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 4px 6px; border-radius: 8px; }
+.amis-ligne[data-act] { cursor: pointer; }
+.amis-ligne[data-act]:hover { background: var(--a-hover); }
+.amis-ligne.actif { background: var(--a-2); box-shadow: inset 0 0 0 1px var(--a-line-2); }
+.amis-ligne-txt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; line-height: 1.3; }
+.amis-ligne-txt b, .amis-ligne-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amis-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+.amis-etiquette { flex: 0 0 auto; padding: 2px 6px; border-radius: 8px; border: 1px solid var(--a-line); color: var(--a-muted); font-size: 11px; }
+
+.amis-vide { padding: 18px 8px; text-align: center; color: var(--a-dim); }
+
+/* -------------------------------------------------------------- avatars */
+
+.amis-av-cadre { position: relative; flex: 0 0 auto; display: inline-flex; }
+.amis-av { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; background: var(--a-2); }
+.amis-av-vide { display: inline-grid; place-items: center; color: var(--a-muted); font-weight: 700; border: 1px solid var(--a-line); }
+.amis-av-moi { width: 40px; height: 40px; }
+.amis-av-grand { width: 64px; height: 64px; border-radius: 10px; font-size: 22px; }
+
+/* Pastille de presence : collee a l'avatar, ou en ligne devant un libelle. */
+.amis-pastille {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--a-pop);
+  background: var(--a-dim);
+}
+.amis-pastille-ligne { position: static; display: inline-block; width: 8px; height: 8px; border: 0; flex: 0 0 auto; }
+.amis-pastille[data-statut="online"] { background: var(--ok, #46d394); }
+.amis-pastille[data-statut="away"] { background: var(--warn, #e0a32e); }
+.amis-pastille[data-statut="dnd"] { background: var(--off, #e05c5c); }
+.amis-pastille[data-statut="invisible"], .amis-pastille[data-statut="offline"] { background: var(--a-dim); }
+
+/* ---------------------------------------------------------------- fiche */
+
+.amis-fiche { gap: 12px; padding: 14px; }
+.amis-fiche > .amis-vide { margin: auto; }
+.amis-fiche-tete { display: flex; align-items: center; gap: 14px; }
+.amis-fiche-nom { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.amis-fiche-nom > b { font-size: 16px; }
+.amis-statut-txt { display: inline-flex; align-items: center; gap: 6px; color: var(--a-muted); }
+.amis-perso { padding: 7px 10px; border-radius: 8px; background: var(--a-2); color: var(--a-text); overflow-wrap: anywhere; }
+
+.amis-activite {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line);
+  background: var(--a-2);
+}
+.amis-rejoindre { align-self: flex-start; margin-top: 6px; }
+
+.amis-fiche-pied { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* ----------------------------------------------------------- groupes */
+
+.amis-col-pied { display: flex; }
+.amis-col-pied[hidden] { display: none; }
+.amis-creer { flex: 1; width: 100%; }
+.amis-badge-ligne { flex: 0 0 auto; margin-left: 0; }
+.amis-av-mini { width: 18px; height: 18px; border-radius: 8px; font-size: 10px; }
+.amis-menu-droite { left: auto; right: 0; width: 220px; max-height: 260px; overflow-y: auto; }
+.amis-menu-item .amis-av-mini { flex: 0 0 auto; }
+.amis-btn.actif { background: var(--a-hover); border-color: var(--a-acc); }
+
+.amis-case { cursor: pointer; }
+.amis-case:hover { background: var(--a-hover); }
+.amis-case input { accent-color: var(--a-acc); margin: 0 2px 0 0; }
+
+/* ------------------------------------------------------- conversation */
+
+/* La page tient en hauteur : seul le fil defile. */
+.amis-fiche { padding: 0; gap: 0; overflow: hidden; }
+.amis-fiche > .amis-vide { margin: auto; }
+.amis-fiche > .amis-champ, .amis-fiche > .amis-liste, .amis-fiche > .amis-fiche-pied { margin: 8px 12px 0; }
+.amis-fiche > .amis-fiche-pied { margin-bottom: 12px; }
+.amis-fiche > .amis-liste { flex: 1 1 auto; }
+
+.amis-conv-tete {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--a-line);
+}
+.amis-nom-groupe { flex: 1 1 auto; height: 26px; }
+
+.amis-membres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--a-line);
+}
+.amis-membres[hidden] { display: none; }
+.amis-membre {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 7px 0 3px;
+  border-radius: 8px;
+  background: var(--a-2);
+}
+.amis-membre .amis-etiquette { padding: 0 4px; font-size: 10.5px; }
+
+.amis-fil {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+}
+.amis-fil > .amis-vide { margin: auto; }
+.amis-plus { padding: 4px; }
+
+.amis-jour { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; color: var(--a-dim); font-size: 11px; }
+.amis-jour::before, .amis-jour::after { content: ''; flex: 1; height: 1px; background: var(--a-line); }
+
+.amis-evt { align-self: center; margin: 4px 0; color: var(--a-dim); font-size: 11px; text-align: center; }
+
+/* Un bloc = les messages rapproches d'un auteur ; chaque message est une ligne pleine largeur. */
+.amis-bloc { display: flex; flex-direction: column; margin-top: 6px; }
+.amis-bloc-corps { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; max-width: 78%; }
+.amis-bloc.moi > .amis-bloc-corps { align-self: flex-end; align-items: flex-end; }
+.amis-bloc-tete { display: flex; align-items: baseline; gap: 6px; padding: 0 2px; font-size: 11px; }
+.amis-bloc-tete time { color: var(--a-dim); font-size: 10.5px; }
+
+.amis-bulle {
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: var(--a-2);
+  border: 1px solid var(--a-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  user-select: text;
+}
+.amis-bloc.moi .amis-bulle { background: var(--a-acc); color: var(--a-acc-ink); border-color: transparent; }
+.amis-bloc.moi .amis-bulle-envoi { opacity: .6; }
+.amis-bloc.moi .amis-bulle-echec { opacity: .6; outline: 1px solid var(--off, #e05c5c); }
+.amis-bulle-etat { padding: 0 2px; color: var(--a-dim); font-size: 10.5px; }
+.amis-danger-txt { color: var(--off, #e05c5c); }
+.amis-lien { padding: 0; color: var(--a-acc); text-decoration: underline; font-size: inherit; }
+
+.amis-saisie {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--a-line);
+}
+.amis-message { height: auto; min-height: 28px; padding: 5px 9px; line-height: 1.4; resize: none; }
+
+/* ------------------------------------------------- messages enrichis */
+
+/* Ligne d'un message : elle deborde sur la marge du fil pour que le survol prenne toute la largeur. */
+.amis-msg {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 -12px;
+  padding: 2px 12px;
+  outline: none;
+}
+.amis-msg.tete { padding-top: 3px; }
+.amis-bloc.moi .amis-msg { justify-content: flex-end; }
+.amis-msg:hover, .amis-msg:focus-within, .amis-msg.ouvert { background: color-mix(in srgb, var(--a-hover) 60%, transparent); }
+.amis-msg:focus-visible { box-shadow: inset 2px 0 0 var(--a-acc); }
+.amis-msg-gout { flex: 0 0 22px; display: flex; }
+.amis-msg-gout .amis-av-mini { width: 22px; height: 22px; margin-top: 1px; }
+.amis-msg-corps { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; max-width: 78%; }
+.amis-bloc.moi .amis-msg-corps { align-items: flex-end; }
+.amis-msg.cible .amis-bulle { box-shadow: 0 0 0 2px var(--a-acc); }
+
+/* Avatars et noms cliquables : ouvrent la carte de profil. */
+.amis-av-btn, .amis-nom-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.amis-av-btn { display: inline-flex; }
+.amis-av-btn:hover .amis-av { filter: brightness(1.12); }
+.amis-nom-btn:hover b { text-decoration: underline; }
+.amis-av-btn:focus-visible, .amis-nom-btn:focus-visible { outline: 2px solid var(--a-acc); outline-offset: 1px; }
+.amis-msg.eclair { animation: amis-eclair 1.4s ease-out; }
+@keyframes amis-eclair { 0%, 40% { background: var(--a-hover); } 100% { background: transparent; } }
+
+.amis-bulle b { font-weight: 800; }
+.amis-bulle code, .amis-code {
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: rgba(0, 0, 0, .28);
+  border-radius: 8px;
+}
+.amis-bulle code { padding: 1px 4px; }
+.amis-code { display: block; margin: 3px 0; padding: 6px 8px; white-space: pre-wrap; overflow-x: auto; }
+.amis-url { color: var(--a-acc); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+.amis-bloc.moi .amis-bulle .amis-url { color: inherit; }
+.amis-modifie { color: var(--a-dim); font-size: 10.5px; }
+.amis-bloc.moi .amis-modifie { color: inherit; opacity: .7; }
+.amis-supprime, .amis-bloc.moi .amis-bulle.amis-supprime {
+  background: transparent;
+  color: var(--a-dim);
+  border: 1px dashed var(--a-line-2);
+  font-style: italic;
+}
+
+/* Citation d'une reponse. */
+.amis-citation {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px 2px 6px;
+  border-left: 2px solid var(--a-line-2);
+  color: var(--a-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.amis-citation span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.amis-citation .amis-av-mini { width: 14px; height: 14px; font-size: 8px; }
+.amis-citation:hover { color: var(--a-text); }
+
+/* Barre d'outils au survol, au focus, ou menu ouvert : en haut a droite de la ligne, collee au bord. */
+.amis-outils {
+  position: absolute;
+  top: -15px;
+  right: 10px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .3);
+}
+.amis-msg:hover > .amis-outils, .amis-msg:focus-within > .amis-outils, .amis-outils.ouvert { display: flex; }
+/* Menu ouvert : il passe devant tout, et les autres lignes ne reagissent plus au survol. */
+.amis-outils.ouvert { z-index: 6; }
+.amis-fil:has(.amis-outils.ouvert) .amis-msg:not(.ouvert):hover { background: none; }
+.amis-fil:has(.amis-outils.ouvert) .amis-msg:not(.ouvert) > .amis-outils { display: none; }
+.amis-outils > button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: var(--a-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+.amis-outils > button:not(:disabled):hover, .amis-outils > button[aria-expanded="true"] { background: var(--a-hover); color: var(--a-text); }
+.amis-outils > button:focus-visible { outline: 2px solid var(--a-acc); outline-offset: -2px; }
+.amis-outils > button:disabled { opacity: .35; cursor: default; }
+.amis-outils-reac { font-size: 15px !important; }
+.amis-outils-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--a-line-2); }
+.amis-picto { width: 17px; height: 17px; display: block; flex: 0 0 auto; }
+
+/* Menu « … » d'un message. */
+.amis-menu-msg { left: auto; right: 0; width: 200px; z-index: 4; }
+.amis-menu-msg .amis-menu-item { width: 100%; }
+.amis-menu-msg .amis-menu-item:disabled { opacity: .4; }
+.amis-menu-msg .amis-menu-item:focus-visible { outline: 2px solid var(--a-acc); outline-offset: -2px; }
+.amis-menu-msg .amis-picto { width: 15px; height: 15px; color: var(--a-muted); }
+.amis-menu-msg .amis-danger-txt .amis-picto { color: inherit; }
+.amis-menu-sep { height: 1px; margin: 3px 4px; background: var(--a-line); }
+.amis-flot-msg.haut { top: auto; bottom: calc(100% + 4px); }
+
+.amis-emojis {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(8, 28px);
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .35);
+}
+.amis-emojis button { height: 28px; border-radius: 8px; font-size: 16px; }
+.amis-emojis button:hover, .amis-emojis button:focus-visible { background: var(--a-hover); outline: none; }
+
+/* Message transfere : mention au-dessus, filet a gauche de la bulle. */
+.amis-transfere { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; color: var(--a-dim); font-size: 11px; }
+.amis-transfere .amis-picto { width: 13px; height: 13px; }
+.amis-bulle.amis-bulle-transfere { border-left: 3px solid var(--a-line-2); }
+.amis-bloc.moi .amis-bulle.amis-bulle-transfere { border-left-color: rgba(0, 0, 0, .25); }
+
+/* Evenements repetes, regroupes. */
+.amis-evt-n { color: var(--a-muted); font-weight: 700; }
+
+.amis-reacs { display: flex; flex-wrap: wrap; gap: 3px; }
+.amis-reac {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--a-line);
+  background: var(--a-2);
+  font-size: 13px;
+}
+.amis-reac span { font-size: 11px; color: var(--a-muted); }
+.amis-reac.moi { border-color: var(--a-acc); }
+.amis-reac.moi span { color: var(--a-text); }
+.amis-reac:hover { background: var(--a-hover); }
+
+/* Images dans le fil : la place est reservee par width/height, rien ne saute au chargement. */
+.amis-imgs { display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
+.amis-img { padding: 0; border-radius: 10px; overflow: hidden; line-height: 0; background: var(--a-2); }
+.amis-img img { display: block; max-width: min(320px, 100%); max-height: 240px; width: auto; height: auto; object-fit: contain; }
+.amis-imgs.plusieurs .amis-img img { max-width: 156px; max-height: 156px; object-fit: cover; }
+.amis-img:hover img { filter: brightness(1.08); }
+
+/* Cartes : invitation Discord, apercu de page, invitation en partie. */
+.amis-carte {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 300px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line);
+  background: var(--a-2);
+  text-align: left;
+}
+.amis-carte-ic { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 12px; object-fit: cover; font-size: 15px; }
+.amis-carte-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.amis-carte-txt > b, .amis-carte-txt > .amis-url b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.amis-carte-txt small { text-transform: uppercase; letter-spacing: .04em; font-size: 10px; color: var(--a-dim); }
+.amis-carte-chiffres { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--a-muted); font-size: 11px; }
+.amis-carte-chiffres .amis-pastille-ligne { margin-left: 2px; }
+.amis-carte-page { border-left: 3px solid var(--a-acc); }
+.amis-carte-page .amis-url { text-decoration: none; }
+.amis-carte-desc {
+  color: var(--a-muted);
+  font-size: 11px;
+  font-weight: 500;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.amis-lu { align-self: flex-end; padding: 0 2px; color: var(--a-dim); font-size: 10.5px; }
+.amis-ecrit { min-height: 16px; padding: 0 12px; color: var(--a-dim); font-size: 11px; font-style: italic; }
+
+/* ------------------------------------------------------------- saisie */
+
+.amis-saisie-bloc { position: relative; border-top: 1px solid var(--a-line); }
+.amis-saisie-bloc .amis-saisie { border-top: 0; padding-top: 8px; }
+.amis-saisie-btn { height: 28px; }
+.amis-saisie > .amis-message { flex: 1 1 auto; min-width: 0; }
+.amis-saisie > button, .amis-saisie > span { flex: 0 0 auto; }
+.amis-chiffre { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.amis-saisie > .amis-icone { flex: 0 0 auto; font-size: 16px; }
+.amis-contexte {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 0;
+  font-size: 11.5px;
+}
+.amis-contexte[hidden], .amis-pieces[hidden], .amis-captures[hidden] { display: none; }
+.amis-contexte-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.amis-pieces { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; }
+.amis-piece { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; border: 1px solid var(--a-line); background: var(--a-2); }
+.amis-piece img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.amis-piece-vide { display: block; width: 100%; height: 100%; background: var(--a-hover); }
+.amis-piece-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .65) !important;
+  color: #fff !important;
+  font-size: 10px;
+}
+
+.amis-captures {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  max-height: 420px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .35);
+}
+.amis-captures-tete { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--a-line); }
+.amis-captures-esp { flex: 1 1 auto; }
+.amis-captures-choix { width: auto; max-width: 200px; height: 24px; }
+.amis-captures-corps { overflow-y: auto; min-height: 0; padding-top: 2px; }
+.amis-session { margin-top: 10px; }
+.amis-captures-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.amis-capture {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--a-line);
+  background: var(--a-2);
+  text-align: left;
+}
+.amis-capture img, .amis-capture .amis-piece-vide { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; display: block; }
+.amis-capture small { color: var(--a-dim); }
+.amis-capture:not(:disabled):hover { border-color: var(--a-line-2); }
+.amis-capture.pris { border-color: var(--a-acc); box-shadow: inset 0 0 0 1px var(--a-acc); }
+.amis-capture:disabled { opacity: .45; }
+.amis-capture-n {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--a-acc);
+  color: var(--a-acc-ink);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+.amis-captures-plus { margin: 10px auto 2px; display: flex; }
+
+.amis-fiche.amis-depot { box-shadow: inset 0 0 0 2px var(--a-acc); }
+
+/* ------------------------------------------------------------- calques */
+
+.amis-calque {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 24px 24px;
+  background: rgba(0, 0, 0, .78);
+  color: var(--a-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+:where(.amis-calque button) { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+.amis-calque-barre { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.amis-calque-barre > span, .amis-calque-barre > b { margin-right: auto; padding-right: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.amis-visionneuse img { max-width: 100%; max-height: calc(100% - 50px); object-fit: contain; border-radius: 8px; }
+.amis-visionneuse .amis-calque-barre { color: #e8eaef; }
+
+@media (max-width: 760px) {
+  .amis-grille { grid-template-columns: 1fr; }
+  .amis-tete { flex-wrap: wrap; }
+  .amis-ajout { flex: 1 1 100%; width: auto; }
+}
+
+/* ------------------------------------------- confidentialite, invitations */
+
+.amis-reglages { width: 240px; max-height: none; }
+.amis-reglages .amis-titre { margin: 6px 6px 2px; }
+.amis-radio { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--a-line-2); }
+.amis-radio.on { border-color: var(--a-acc); background: var(--a-acc); box-shadow: inset 0 0 0 2px var(--a-pop); }
+.amis-membre-attente { opacity: .65; }
+
+/* ----------------------------------------------------- logos de groupe */
+
+.amis-logo {
+  display: inline-grid;
+  place-items: center;
+  background: var(--logo, var(--a-2));
+  color: var(--a-muted);
+  font-weight: 700;
+  border: 1px solid var(--a-line);
+}
+.amis-logo[data-st], .amis-logo-clair, .amis-logo-sombre { border-color: transparent; }
+.amis-logo-clair { color: #fff; }
+.amis-logo-sombre { color: #15171a; }
+.amis-logo svg { width: 62%; height: 62%; }
+img.amis-logo { object-fit: cover; }
+
+.amis-logo-edit { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px; border-bottom: 1px solid var(--a-line); }
+.amis-logo-edit[hidden] { display: none; }
+.amis-logo-edit .amis-titre { margin: 2px 0 0; }
+.amis-logo-couleurs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.amis-couleur {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--logo, var(--a-2));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25);
+  cursor: pointer;
+}
+.amis-couleur.actif { box-shadow: 0 0 0 2px var(--a-pop), 0 0 0 4px var(--a-acc); }
+.amis-couleur-libre {
+  overflow: hidden;
+  background: conic-gradient(#e05c5c, #e0a32e, #6fb287, #3aa5c9, #7a6be0, #d16ba5, #e05c5c);
+}
+.amis-couleur-libre input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.amis-logo-icones { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.amis-logo-choix { width: 30px; height: 30px; cursor: pointer; }
+.amis-logo-choix:not(.actif):hover { filter: brightness(1.15); }
+.amis-logo-choix.actif { box-shadow: 0 0 0 2px var(--a-pop), 0 0 0 4px var(--a-acc); }
+.amis-logo-image { height: 30px; }
+
+/* ----------------------------------------------------------- badges */
+
+/* Couleurs : .cp-badge et .b-* de to.css ; ici seulement la taille, plus petite dans les listes et le fil. */
+.amis-insigne { display: inline-block; vertical-align: 1px; margin-left: 5px; padding: 1px 5px; font-size: 9px; line-height: 13px; white-space: nowrap; }
+.amis-bloc-tete .amis-insigne { margin-left: 0; }
+.amis-pf-nom .amis-insigne { padding: 2px 7px; font-size: 10px; }
+
+/* ------------------------------------------------------ fiche d'un ami */
+
+/* Ni l'en-tete ni les bandeaux ne se tassent : seul le fil cede de la place. */
+.amis-conv-tete, .amis-logo-edit, .amis-membres, .amis-saisie-bloc, .amis-ecrit { flex: 0 0 auto; }
+.amis-conv-tete.amis-conv-tete-profil { display: block; padding: 0; min-height: 0; }
+.amis-pf-banniere {
+  height: 120px;
+  background-color: var(--a-2);
+  background-size: cover;
+  background-position: center;
+}
+.amis-pf-banniere.vide { background-image: linear-gradient(120deg, var(--a-2), var(--a-hover) 60%, var(--a-2)); }
+.amis-pf-corps { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 0 14px 12px; }
+.amis-pf-av { margin-top: -32px; align-self: flex-start; }
+.amis-pf-av .amis-av-grand { border: 3px solid var(--a-pop); box-sizing: content-box; }
+.amis-pf-av .amis-pastille { width: 15px; height: 15px; right: 0; bottom: 0; border-width: 3px; }
+.amis-pf-actions { position: absolute; top: 8px; right: 14px; }
+.amis-pf-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.amis-pf-nom { display: flex; align-items: center; min-width: 0; }
+.amis-pf-nom b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amis-pf-statut { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--a-text); }
+.amis-pf-txt .amis-bio { margin: 4px 0 0; color: var(--a-muted); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Corrections de confort : onglets sur une ligne, champs de creation entiers */
+.amis-onglet { white-space: nowrap; padding: 0 6px; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.amis-fiche > .amis-champ, .amis-fiche > .amis-liste, .amis-fiche > .amis-fiche-pied { width: auto; box-sizing: border-box; }
+
+/* Membres d'un groupe : boutons qui ouvrent la carte de profil. */
+button.amis-membre { border: 0; color: inherit; font: inherit; cursor: pointer; }
+button.amis-membre:hover { background: var(--a-hover); }
+button.amis-membre:focus-visible { outline: 2px solid var(--a-acc); outline-offset: 1px; }
+.amis-pf-av.amis-av-btn { padding: 0; border-radius: 10px; }
+
+/* ------------------------------------------------- fenetre de transfert */
+
+:where(.amis-calque) .amis-champ { box-sizing: border-box; }
+.amis-fenetre {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(440px, 100%);
+  max-height: min(560px, 100%);
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+.amis-fenetre-tete { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.amis-fenetre-pied { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.amis-fenetre-pied .amis-danger-txt { font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amis-tr-liste { min-height: 120px; max-height: 300px; }
+.amis-tr-ligne { width: 100%; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.amis-tr-ligne:not(:disabled):hover { background: var(--a-hover); }
+.amis-tr-ligne:focus-visible { outline: 2px solid var(--a-acc); outline-offset: -2px; }
+.amis-tr-ligne:disabled { opacity: .45; cursor: default; }
+.amis-coche { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 8px; border: 1.5px solid var(--a-line-2); }
+.amis-coche.on { border-color: var(--a-acc); background: var(--a-acc); box-shadow: inset 0 0 0 3px var(--a-pop); }
+.amis-tr-apercu {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border-left: 3px solid var(--a-line-2);
+  background: var(--a-2);
+  color: var(--a-muted);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.amis-tr-apercu .amis-picto { width: 14px; height: 14px; margin-top: 1px; }
+.amis-tr-apercu span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ------------------------------------------------------ carte de profil */
+
+.amis-pcarte {
+  position: fixed;
+  z-index: 210;
+  left: 0;
+  top: 0;
+  width: 300px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-2);
+  background: var(--a-pop);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .5);
+  color: var(--a-text);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+:where(.amis-pcarte button) { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+.amis-pcarte small { font-size: 11px; color: var(--a-muted); }
+.amis-pc-banniere {
+  height: 96px;
+  border-radius: 10px 10px 0 0;
+  background-color: var(--pc-couleur, var(--a-2));
+  background-size: cover;
+  background-position: center;
+}
+.amis-pc-boutons { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+.amis-pc-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50% !important;
+  background: rgba(0, 0, 0, .55) !important;
+  color: #f2f4f8 !important;
+}
+.amis-pc-btn:not(:disabled):hover { background: rgba(0, 0, 0, .75) !important; }
+.amis-pc-btn:focus-visible { outline: 2px solid var(--a-acc); outline-offset: 1px; }
+.amis-pc-btn:disabled { opacity: .7; cursor: default; }
+.amis-pc-btn.amis-pc-texte { width: auto; padding: 0 10px; border-radius: 16px !important; }
+.amis-pc-btn.amis-danger { color: #fff !important; background: var(--off, #e05c5c) !important; }
+.amis-pc-menu { top: calc(100% + 4px); width: 180px; }
+.amis-pc-menu .amis-picto { width: 15px; height: 15px; color: var(--a-muted); }
+.amis-pc-av { margin: -36px 0 0 14px; }
+.amis-pc-av .amis-av-grand { width: 72px; height: 72px; border: 4px solid var(--a-pop); box-sizing: content-box; border-radius: 12px; }
+.amis-pc-av .amis-pastille { width: 16px; height: 16px; right: 0; bottom: 0; border-width: 3px; }
+.amis-pc-corps { display: flex; flex-direction: column; gap: 2px; padding: 6px 14px 12px; }
+.amis-pc-nom { display: flex; align-items: center; min-width: 0; }
+.amis-pc-nom b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amis-pc-nom .amis-insigne { padding: 2px 7px; font-size: 10px; }
+.amis-pc-statut { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; overflow-wrap: anywhere; }
+.amis-pc-bio { margin: 8px 0 0; color: var(--a-muted); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.amis-pc-section { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--a-line); }
+.amis-pc-section .amis-titre { margin: 0; }
+.amis-pc-partie { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 10px; background: var(--a-2); }
+.amis-pc-partie-txt { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.amis-pc-partie-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amis-pc-communs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.amis-pc-communs .amis-av-mini { width: 24px; height: 24px; }
+.amis-pc-serveurs { display: flex; flex-wrap: wrap; gap: 4px; }
+.amis-pc-charge { margin-top: 8px; }
+.amis-pc-saisie { padding: 0 14px 14px; }
+.amis-pc-saisie .amis-champ { box-sizing: border-box; height: 32px; }

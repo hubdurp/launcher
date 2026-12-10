@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-ui/
+keys/
+dev-app-update.yml
+
+*.bak-*
+docs-internes/
+tools/release.local.json
+build/release-notes.md

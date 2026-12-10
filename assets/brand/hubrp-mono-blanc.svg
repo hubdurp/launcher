@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="52 52 408 408" width="512" height="512">
+  <title>HUB RP — monochrome</title>
+  <defs>
+    <mask id="mask-R" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect x="94.8" y="304.9" width="146.5" height="138" rx="12" fill="#fff"></rect>
+      <path id="lettre-R" fill="#000" fill-rule="evenodd" transform="translate(168.05 373.9) scale(1) translate(-168.8 -378.5)" d="M130.4 331.8H177.4C190 331.8 202.9 337.5 202.9 353.5V365.5C202.9 376 198.5 381.5 191 386.5L207.2 425.2H182.1L168.3 391H153.9V425.2H130.4ZM153.9 346.5H173.4Q179.9 346.5 179.9 353V369.2Q179.9 375.7 173.4 375.7H153.9Z"></path>
+      <rect x="99.8" y="365.9" width="3" height="16" rx="1.5" fill="#000"></rect><rect x="233.3" y="365.9" width="3" height="16" rx="1.5" fill="#000"></rect>
+    </mask>
+    <mask id="mask-P" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect x="261.3" y="304.9" width="146.5" height="138" rx="12" fill="#fff"></rect>
+      <path id="lettre-P" fill="#000" fill-rule="evenodd" transform="translate(334.55 373.9) scale(1) translate(-341.4 -378.5)" d="M305.4 331.8H352.4C365 331.8 377.4 337.5 377.4 353.5V366C377.4 381 367 391 348 391H328.9V425.2H305.4ZM328.9 346.5H347Q355 346.5 355 354.5V367.7Q355 375.7 347 375.7H328.9Z"></path>
+      <rect x="266.3" y="365.9" width="3" height="16" rx="1.5" fill="#000"></rect><rect x="399.8" y="365.9" width="3" height="16" rx="1.5" fill="#000"></rect>
+    </mask>
+  </defs>
+  <g id="HUB" fill="#FFFFFF" transform="translate(-4 -4)"><path d="M101.3 63H134.2Q136.7 63 136.7 65.5V136.5Q136.7 139 139.2 139H153.1Q155.6 139 155.6 136.5V65.5Q155.6 63 158.1 63H191.6Q194.1 63 194.1 65.5V280.5Q194.1 283 191.6 283H158.1Q155.6 283 155.6 280.5V179.5Q155.6 177 153.1 177H139.2Q136.7 177 136.7 179.5V280.5Q136.7 283 134.2 283H101.3Q98.8 283 98.8 280.5V65.5Q98.8 63 101.3 63Z"></path><path d="M211.8 63H244.9Q247.4 63 247.4 65.5V235.5A9.35 9.35 0 0 0 266.1 235.5V65.5Q266.1 63 268.6 63H301.9Q304.4 63 304.4 65.5V256A27 27 0 0 1 277.4 283H236.3A27 27 0 0 1 209.3 256V65.5Q209.3 63 211.8 63Z"></path><path fill-rule="evenodd" d="M319.1 63H389.8A22 22 0 0 1 411.8 85V138C411.8 148 404 153 395 157C402 159.5 411.8 164 411.8 174V261A22 22 0 0 1 389.8 283H319.1Q316.6 283 316.6 280.5V65.5Q316.6 63 319.1 63ZM356.9 101H363.2A10 10 0 0 1 373.2 111V129A10 10 0 0 1 363.2 139H356.9Q354.9 139 354.9 137V103Q354.9 101 356.9 101ZM356.9 177H363.2A10 10 0 0 1 373.2 187V234A10 10 0 0 1 363.2 244H356.9Q354.9 244 354.9 242V179Q354.9 177 356.9 177Z"></path></g>
+  <rect id="touche-R" x="94.8" y="304.9" width="146.5" height="138" rx="12" fill="#FFFFFF" mask="url(#mask-R)"></rect>
+  <rect id="touche-P" x="261.3" y="304.9" width="146.5" height="138" rx="12" fill="#FFFFFF" mask="url(#mask-P)"></rect>
+</svg>

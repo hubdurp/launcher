@@ -1,0 +1,84 @@
+{
+  "name": "launcher",
+  "version": "0.1.57",
+  "description": "Launcher Minecraft Fabric du Hub du RP",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "node tools/dev.mjs",
+    "dist": "electron-builder",
+    "ui:init": "node tools/sign-ui.mjs --init",
+    "ui:sign": "node tools/sign-ui.mjs",
+    "release": "node tools/release.mjs"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "electron-store": "^8.2.0",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "fr.hubdurp.launcher",
+    "productName": "Launcher - Hub du RP",
+    "files": [
+      "src/**/*",
+      "config/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": true,
+      "verifyUpdateCodeSignature": false,
+      "artifactName": "Launcher-HUB-du-RP-${version}-setup.${ext}",
+      "icon": "build/icon.ico",
+      "signtoolOptions": {
+        "sign": "./tools/sign.js",
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://hubdurp.fr/dl/launcher"
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Launcher - Hub du RP",
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "fr_FR"
+      ],
+      "language": "1036",
+      "deleteAppDataOnUninstall": false
+    },
+    "extraResources": [
+      {
+        "from": "build/icons",
+        "to": "icons",
+        "filter": [
+          "*.ico",
+          "*.png"
+        ]
+      }
+    ]
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://hubdurp.fr"
+}
