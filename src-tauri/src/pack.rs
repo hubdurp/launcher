@@ -305,3 +305,58 @@ mod tests {
         assert!(!should_use_archive(3, 10, 0.3));
     }
 }
+
+#[cfg(test)]
+mod extraction {
+    use super::*;
+    use std::io::Write;
+
+    /// Une archive piegee ne pose rien hors du dossier du jeu, ni rien hors du manifeste.
+    #[tokio::test]
+    async fn archive_piegee() {
+        let racine = std::env::temp_dir().join(format!("launcher-tauri-essai-zip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&racine);
+        let jeu = racine.join("jeu");
+        std::fs::create_dir_all(&jeu).unwrap();
+        let zip = racine.join("a.zip");
+        {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+            let o = zip::write::SimpleFileOptions::default();
+            for nom in ["mods/a.jar", "../evil1.txt", "mods/../../evil2.txt", "/evil3.txt", "C:/evil4.txt", "..\\evil5.txt", "options.txt", "mods/../mods/b.jar"] {
+                w.start_file(nom, o).unwrap();
+                w.write_all(nom.as_bytes()).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let only: HashSet<String> = ["mods/a.jar", "../evil1.txt", "mods/../../evil2.txt", "/evil3.txt", "C:/evil4.txt", "..\\evil5.txt"].iter().map(|s| s.to_string()).collect();
+        extract_zip(zip.clone(), jeu.clone(), Some(only), |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read_to_string(jeu.join("mods/a.jar")).unwrap(), "mods/a.jar");
+        assert!(!jeu.join("options.txt").exists(), "hors manifeste");
+        let mut poses = vec![];
+        for e in walk_sync(&racine) {
+            poses.push(e.strip_prefix(&racine).unwrap().to_string_lossy().replace('\\', "/"));
+        }
+        poses.sort();
+        assert_eq!(poses, vec!["a.zip", "jeu/mods/a.jar"]);
+
+        // Sans filtre (archive complete) : les entrees qui sortent sont ignorees, comme Electron.
+        let jeu2 = racine.join("jeu2");
+        std::fs::create_dir_all(&jeu2).unwrap();
+        extract_zip(zip, jeu2.clone(), None, |_, _| {}).await.unwrap();
+        assert!(jeu2.join("options.txt").exists() && jeu2.join("mods/b.jar").exists());
+        assert!(!racine.join("evil1.txt").exists() && !racine.join("evil2.txt").exists() && !racine.join("evil5.txt").exists());
+        assert!(!std::path::Path::new("/evil3.txt").exists() && !std::path::Path::new("C:/evil4.txt").exists());
+    }
+
+    fn walk_sync(d: &Path) -> Vec<PathBuf> {
+        let mut v = vec![];
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            if e.path().is_dir() {
+                v.extend(walk_sync(&e.path()));
+            } else {
+                v.push(e.path());
+            }
+        }
+        v
+    }
+}

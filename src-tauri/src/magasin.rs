@@ -40,13 +40,74 @@ pub fn fichier_store() -> PathBuf {
 /// etat perime.
 pub struct Store(Value);
 
+/// Ce que la version Tauri a ecrit, a cote du store d'Electron et jamais dedans :
+/// les deux versions cohabitent, et Electron doit retrouver son fichier intact.
+/// Le contenu est un JSON Merge Patch (RFC 7386) : seules les differences, et
+/// `null` pour une cle retiree.
+pub fn fichier_tauri() -> PathBuf {
+    fichier_store().with_file_name("config-tauri.json")
+}
+
+fn lire_objet(chemin: &std::path::Path) -> Value {
+    std::fs::read(chemin)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+/// Applique un Merge Patch : les objets se fusionnent, `null` retire, le reste remplace.
+fn appliquer(cible: &mut Value, patch: &Value) {
+    let Value::Object(p) = patch else {
+        *cible = patch.clone();
+        return;
+    };
+    if !cible.is_object() {
+        *cible = Value::Object(Default::default());
+    }
+    let c = cible.as_object_mut().unwrap();
+    for (k, v) in p {
+        if v.is_null() {
+            c.shift_remove(k);
+        } else {
+            appliquer(c.entry(k.clone()).or_insert(Value::Null), v);
+        }
+    }
+}
+
+/// Patch minimal qui mene de `avant` a `apres`.
+fn ecart(avant: &Value, apres: &Value) -> Option<Value> {
+    match (avant, apres) {
+        (Value::Object(a), Value::Object(b)) => {
+            let mut p = serde_json::Map::new();
+            for (k, v) in b {
+                match a.get(k) {
+                    Some(av) => {
+                        if let Some(d) = ecart(av, v) {
+                            p.insert(k.clone(), d);
+                        }
+                    }
+                    None => {
+                        p.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+            for k in a.keys().filter(|k| !b.contains_key(*k)) {
+                p.insert(k.clone(), Value::Null);
+            }
+            (!p.is_empty()).then_some(Value::Object(p))
+        }
+        // Un objet remplace par autre chose : le patch doit d'abord l'effacer, ce
+        // qu'un Merge Patch ne sait pas dire en une fois ; cas absent du store.
+        _ if avant == apres => None,
+        _ => Some(apres.clone()),
+    }
+}
+
 impl Store {
     pub fn lire() -> Store {
-        let v = std::fs::read(fichier_store())
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| Value::Object(Default::default()));
+        let mut v = lire_objet(&fichier_store());
+        appliquer(&mut v, &lire_objet(&fichier_tauri()));
         Store(v)
     }
 
@@ -66,38 +127,34 @@ impl Store {
 
 /* ------------------------------------------------------------- ecriture */
 
-/// Une seule ecriture a la fois dans ce processus. Electron relit le fichier a
-/// chaque acces (conf) et ecrit par renommage atomique : chacun voit donc
-/// toujours un fichier entier, et la fenetre de course entre les deux
-/// processus se limite a la duree d'une lecture-modification-ecriture.
+/// Une seule ecriture a la fois dans ce processus.
 static ECRITURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Lecture, modification et ecriture atomique du store, au format d'electron-store
-/// (JSON indente par tabulations, ordre des cles garde).
+/// Lecture, modification et ecriture atomique de ce que Tauri a change, au
+/// format d'electron-store (JSON indente par tabulations, ordre des cles garde).
+/// Le store d'Electron n'est que lu.
 pub fn modifier(f: impl FnOnce(&mut serde_json::Map<String, Value>)) -> std::io::Result<()> {
     let _verrou = ECRITURE.lock().unwrap_or_else(|e| e.into_inner());
-    let chemin = fichier_store();
-    let mut racine = match Store::lire().0 {
-        Value::Object(m) => m,
-        _ => Default::default(),
-    };
-    f(&mut racine);
+    let electron = lire_objet(&fichier_store());
+    let mut vue = Store::lire().0;
+    f(vue.as_object_mut().expect("objet"));
+    let patch = ecart(&electron, &vue).unwrap_or_else(|| Value::Object(Default::default()));
+    let chemin = fichier_tauri();
     let mut texte = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(&mut texte, serde_json::ser::PrettyFormatter::with_indent(b"\t"));
-    serde::Serialize::serialize(&Value::Object(racine), &mut ser).map_err(std::io::Error::other)?;
+    serde::Serialize::serialize(&patch, &mut ser).map_err(std::io::Error::other)?;
     if let Some(dossier) = chemin.parent() {
         std::fs::create_dir_all(dossier)?;
     }
-    let tmp = chemin.with_extension(format!("json.tauri-{}", std::process::id()));
+    let tmp = chemin.with_extension(format!("json.tmp-{}", std::process::id()));
     std::fs::write(&tmp, &texte)?;
-    // Renommage par-dessus l'ancien : jamais de fichier a moitie ecrit, qu'electron-store prendrait pour corrompu.
+    // Renommage par-dessus l'ancien : jamais de fichier a moitie ecrit.
     let mut essai = 0;
     loop {
         match std::fs::rename(&tmp, &chemin) {
             Ok(()) => return Ok(()),
-            Err(e) if essai < 5 => {
+            Err(_) if essai < 5 => {
                 essai += 1;
-                let _ = e;
                 std::thread::sleep(std::time::Duration::from_millis(50 * essai));
             }
             Err(e) => {
@@ -202,5 +259,28 @@ pub fn num(x: f64) -> Value {
         Value::from(x as i64)
     } else {
         serde_json::Number::from_f64(x).map(Value::Number).unwrap_or(Value::Null)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn patch() {
+        let electron = json!({ "a": 1, "installed": { "x": true }, "hubToken": "t", "ram": { "min": 2, "max": 6 } });
+        let mut vue = electron.clone();
+        let m = vue.as_object_mut().unwrap();
+        m["installed"]["y"] = json!(true);
+        m.shift_remove("hubToken");
+        m["ram"]["max"] = json!(8);
+        m.insert("nouveau".into(), json!([1, 2]));
+        let p = ecart(&electron, &vue).unwrap();
+        assert_eq!(p, json!({ "installed": { "y": true }, "ram": { "max": 8 }, "nouveau": [1, 2], "hubToken": null }));
+        let mut relu = electron.clone();
+        appliquer(&mut relu, &p);
+        assert_eq!(relu, vue);
+        assert_eq!(ecart(&electron, &electron), None);
     }
 }

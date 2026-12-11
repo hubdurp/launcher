@@ -563,3 +563,272 @@ pub async fn attendre_reprise() -> Result<(), Erreur> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    //! Banc HTTP local : chaque requete ouvre sa propre connexion (Connection:
+    //! close) et suit le mode prevu pour son rang. Les reglages globaux (pause,
+    //! annulation, limite) imposent de jouer ces tests un par un.
+    use super::*;
+    use sha1::{Digest, Sha1};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    static SERIE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[derive(Clone, Copy)]
+    enum Mode {
+        Normal,
+        /// Ferme la connexion apres n octets.
+        Coupe(u64),
+        /// n octets par seconde.
+        Lent(u64),
+        /// Envoie n octets puis ne dit plus rien, connexion ouverte.
+        Fige(u64),
+        /// Contenu altere.
+        Faux,
+        Absent,
+    }
+
+    struct Banc {
+        url: String,
+        /// En-tete Range de chaque requete recue, vide sans reprise.
+        ranges: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    fn donnees(n: usize) -> Arc<Vec<u8>> {
+        let mut x: u32 = 0x1234_5678;
+        Arc::new((0..n).map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        }).collect())
+    }
+
+    fn sha1(d: &[u8]) -> String {
+        format!("{:x}", Sha1::digest(d))
+    }
+
+    async fn banc(data: Arc<Vec<u8>>, modes: Vec<Mode>) -> Banc {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/f.bin", l.local_addr().unwrap());
+        let ranges = Arc::new(std::sync::Mutex::new(vec![]));
+        let r2 = ranges.clone();
+        tokio::spawn(async move {
+            let mut rang = 0;
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mode = modes.get(rang).copied().unwrap_or(Mode::Normal);
+                rang += 1;
+                let data = data.clone();
+                let r3 = r2.clone();
+                tokio::spawn(async move {
+                    let mut tete = vec![];
+                    let mut b = [0u8; 1024];
+                    while !tete.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let n = s.read(&mut b).await.unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        tete.extend_from_slice(&b[..n]);
+                    }
+                    let tete = String::from_utf8_lossy(&tete).to_lowercase();
+                    let range = tete.lines().find_map(|l| l.strip_prefix("range: ")).unwrap_or("").trim().to_string();
+                    r3.lock().unwrap().push(range.clone());
+                    if let Mode::Absent = mode {
+                        let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                        return;
+                    }
+                    let debut: usize = range.strip_prefix("bytes=").and_then(|r| r.trim_end_matches('-').parse().ok()).unwrap_or(0);
+                    let total = data.len();
+                    let mut corps = data[debut..].to_vec();
+                    if let Mode::Faux = mode {
+                        corps[0] ^= 0xff;
+                    }
+                    let entete = if debut > 0 {
+                        format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {debut}-{}/{total}\r\n", total - 1)
+                    } else {
+                        "HTTP/1.1 200 OK\r\n".to_string()
+                    };
+                    let entete = format!("{entete}Content-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n", corps.len());
+                    if s.write_all(entete.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    match mode {
+                        Mode::Coupe(n) => {
+                            let _ = s.write_all(&corps[..n as usize]).await;
+                        }
+                        Mode::Fige(n) => {
+                            let _ = s.write_all(&corps[..n as usize]).await;
+                            tokio::time::sleep(Duration::from_secs(120)).await;
+                        }
+                        Mode::Lent(bps) => {
+                            let pas = (bps / 10).max(1) as usize;
+                            for m in corps.chunks(pas) {
+                                if s.write_all(m).await.is_err() {
+                                    return;
+                                }
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                            }
+                        }
+                        _ => {
+                            let _ = s.write_all(&corps).await;
+                        }
+                    }
+                    let _ = s.shutdown().await;
+                });
+            }
+        });
+        Banc { url, ranges }
+    }
+
+    fn dossier(nom: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("launcher-tauri-essai-net-{}-{nom}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn options(sha: String, retries: u32) -> Options {
+        Options { attendu: Attendu { sha1: Some(sha), ..Default::default() }, retries, ..Default::default() }
+    }
+
+    fn propre() {
+        reset_downloads();
+        set_speed_limit(0.0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reprise_apres_coupure() {
+        let _s = SERIE.lock().await;
+        propre();
+        let d = donnees(3 << 20);
+        let b = banc(d.clone(), vec![Mode::Coupe(2 << 20)]).await;
+        let f = dossier("reprise").join("f.bin");
+        assert!(download(&b.url, &f, options(sha1(&d), 2)).await.unwrap());
+        assert_eq!(std::fs::read(&f).unwrap(), *d);
+        let r = b.ranges.lock().unwrap().clone();
+        assert_eq!(r.len(), 2, "{r:?}");
+        let depuis: u64 = r[1].strip_prefix("bytes=").unwrap().trim_end_matches('-').parse().unwrap();
+        assert!(depuis >= RESUME_MIN, "la seconde requete reprend : {r:?}");
+        assert!(!suffixe(&f, ".part").exists());
+    }
+
+    /// Debit sous 64 Kio/s pendant 20 s avec plus de 4 Mio restants : nouvelle
+    /// connexion, sans entamer les essais (retries a 0).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reconnexion_si_lent() {
+        let _s = SERIE.lock().await;
+        propre();
+        let d = donnees(6 << 20);
+        let b = banc(d.clone(), vec![Mode::Lent(16 * 1024)]).await;
+        let f = dossier("lent").join("f.bin");
+        let t = Instant::now();
+        assert!(download(&b.url, &f, options(sha1(&d), 0)).await.unwrap());
+        let duree = t.elapsed().as_secs_f64();
+        assert_eq!(b.ranges.lock().unwrap().len(), 2);
+        assert!((19.5..30.0).contains(&duree), "reconnexion apres la fenetre de 20 s : {duree}");
+        assert_eq!(std::fs::read(&f).unwrap(), *d);
+    }
+
+    /// La limite choisie par le joueur sous 128 Kio/s n'est pas une lenteur : pas de reconnexion.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn limite_joueur_pas_lenteur() {
+        let _s = SERIE.lock().await;
+        propre();
+        set_speed_limit(100.0 * 1024.0);
+        let d = donnees(5 << 20);
+        let b = banc(d.clone(), vec![Mode::Lent(48 * 1024)]).await;
+        let f = dossier("limite").join("f.bin");
+        let fut = download(&b.url, &f, options(sha1(&d), 0));
+        // 25 s suffisent a montrer qu'aucune reconnexion n'a eu lieu.
+        let _ = tokio::time::timeout(Duration::from_secs(25), fut).await;
+        assert_eq!(b.ranges.lock().unwrap().len(), 1);
+        propre();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connexion_figee() {
+        let _s = SERIE.lock().await;
+        propre();
+        assert_eq!(STALL_ABORT_MS, 30_000);
+        let d = donnees(200_000);
+        let b = banc(d.clone(), vec![Mode::Fige(1000)]).await;
+        let f = dossier("fige").join("f.bin");
+        let mut o = options(sha1(&d), 1);
+        o.stall_ms = 1500;
+        assert!(download(&b.url, &f, o).await.unwrap());
+        assert_eq!(b.ranges.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn empreinte_fausse_et_404() {
+        let _s = SERIE.lock().await;
+        propre();
+        let d = donnees(50_000);
+        let b = banc(d.clone(), vec![Mode::Faux, Mode::Faux]).await;
+        let f = dossier("faux").join("f.bin");
+        let e = download(&b.url, &f, options(sha1(&d), 1)).await.unwrap_err();
+        assert!(e.message.contains("hash sha1 invalide"), "{}", e.message);
+        assert!(!f.exists() && !suffixe(&f, ".part").exists());
+
+        let b = banc(d.clone(), vec![Mode::Absent; 5]).await;
+        let e = download(&b.url, &f, options(sha1(&d), 4)).await.unwrap_err();
+        assert!(e.finale && e.message.contains("HTTP 404"));
+        assert_eq!(b.ranges.lock().unwrap().len(), 1, "un 404 ne se retente pas");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pause_puis_annulation() {
+        let _s = SERIE.lock().await;
+        propre();
+        let d = donnees(3 << 20);
+        let b = banc(d.clone(), vec![Mode::Lent(512 * 1024)]).await;
+        let f = dossier("pause").join("f.bin");
+        let part = suffixe(&f, ".part");
+        let url = b.url.clone();
+        let f2 = f.clone();
+        let sha = sha1(&d);
+        let tache = tokio::spawn(async move { download(&url, &f2, options(sha, 2)).await });
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        set_paused(true);
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let avant = std::fs::metadata(&part).unwrap().len();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let apres = std::fs::metadata(&part).unwrap().len();
+        assert!(avant > 0 && avant == apres, "rien n'avance en pause : {avant} -> {apres}");
+        set_paused(false);
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert!(std::fs::metadata(&part).unwrap().len() > apres, "la reprise repart");
+        cancel_downloads();
+        let e = tokio::time::timeout(Duration::from_secs(3), tache).await.unwrap().unwrap().unwrap_err();
+        assert!(e.annulee && e.finale);
+        assert!(!f.exists());
+        propre();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn limite_de_debit() {
+        let _s = SERIE.lock().await;
+        propre();
+        set_speed_limit(512.0 * 1024.0);
+        let d = donnees(1536 * 1024);
+        let b = banc(d.clone(), vec![]).await;
+        let f = dossier("debit").join("f.bin");
+        let t = Instant::now();
+        assert!(download(&b.url, &f, options(sha1(&d), 0)).await.unwrap());
+        let s = t.elapsed().as_secs_f64();
+        propre();
+        assert!(s >= 1.8, "1,5 Mio a 512 Kio/s : {s}");
+    }
+
+    #[tokio::test]
+    async fn empreintes() {
+        let d = dossier("hash");
+        let f = d.join("x");
+        std::fs::write(&f, b"abc").unwrap();
+        assert_eq!(file_hash(&f, Algo::Sha1).await.unwrap(), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(file_hash(&f, Algo::Sha256).await.unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+}

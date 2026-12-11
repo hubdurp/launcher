@@ -1009,3 +1009,20 @@ pub fn open_external(app: AppHandle, webview: Webview, url: Option<String>) -> R
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Seuls les chemins vus par l'evenement natif passent, une seule fois ; un
+    /// chemin forge par la page renvoie au selecteur de Windows.
+    #[test]
+    fn deposes() {
+        let vu = std::env::temp_dir().join("depose-essai.jar");
+        noter_deposes(std::slice::from_ref(&vu));
+        assert!(chemins_deposes(&["C:/Windows/System32/forge.jar".into()]).is_none());
+        let ok = chemins_deposes(&[vu.to_string_lossy().into_owned(), "C:/forge.jar".into()]).unwrap();
+        assert_eq!(ok, vec![std::path::absolute(&vu).unwrap()]);
+        assert!(chemins_deposes(&[vu.to_string_lossy().into_owned()]).is_none(), "usage unique");
+    }
+}
