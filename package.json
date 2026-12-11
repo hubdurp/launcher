@@ -12,7 +12,7 @@
     "release": "node tools/release.mjs"
   },
   "dependencies": {
-    "adm-zip": "^0.5.16",
+    "adm-zip": "^0.6.1",
     "electron-store": "^8.2.0",
     "electron-updater": "^6.3.9"
   },
