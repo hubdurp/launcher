@@ -64,6 +64,81 @@ impl Store {
     }
 }
 
+/* ------------------------------------------------------------- ecriture */
+
+/// Une seule ecriture a la fois dans ce processus. Electron relit le fichier a
+/// chaque acces (conf) et ecrit par renommage atomique : chacun voit donc
+/// toujours un fichier entier, et la fenetre de course entre les deux
+/// processus se limite a la duree d'une lecture-modification-ecriture.
+static ECRITURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Lecture, modification et ecriture atomique du store, au format d'electron-store
+/// (JSON indente par tabulations, ordre des cles garde).
+pub fn modifier(f: impl FnOnce(&mut serde_json::Map<String, Value>)) -> std::io::Result<()> {
+    let _verrou = ECRITURE.lock().unwrap_or_else(|e| e.into_inner());
+    let chemin = fichier_store();
+    let mut racine = match Store::lire().0 {
+        Value::Object(m) => m,
+        _ => Default::default(),
+    };
+    f(&mut racine);
+    let mut texte = Vec::new();
+    let mut ser = serde_json::Serializer::with_formatter(&mut texte, serde_json::ser::PrettyFormatter::with_indent(b"\t"));
+    serde::Serialize::serialize(&Value::Object(racine), &mut ser).map_err(std::io::Error::other)?;
+    if let Some(dossier) = chemin.parent() {
+        std::fs::create_dir_all(dossier)?;
+    }
+    let tmp = chemin.with_extension(format!("json.tauri-{}", std::process::id()));
+    std::fs::write(&tmp, &texte)?;
+    // Renommage par-dessus l'ancien : jamais de fichier a moitie ecrit, qu'electron-store prendrait pour corrompu.
+    let mut essai = 0;
+    loop {
+        match std::fs::rename(&tmp, &chemin) {
+            Ok(()) => return Ok(()),
+            Err(e) if essai < 5 => {
+                essai += 1;
+                let _ = e;
+                std::thread::sleep(std::time::Duration::from_millis(50 * essai));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        }
+    }
+}
+
+/// `store.set('a.b', v)` : cree les objets intermediaires, comme dot-prop.
+pub fn set(cle: &str, valeur: Value) -> std::io::Result<()> {
+    modifier(|m| {
+        let parts: Vec<&str> = cle.split('.').collect();
+        let mut o = m;
+        for p in &parts[..parts.len() - 1] {
+            let e = o.entry((*p).to_string()).or_insert_with(|| Value::Object(Default::default()));
+            if !e.is_object() {
+                *e = Value::Object(Default::default());
+            }
+            o = e.as_object_mut().unwrap();
+        }
+        o.insert(parts[parts.len() - 1].to_string(), valeur);
+    })
+}
+
+/// `store.delete('a.b')`.
+pub fn delete(cle: &str) -> std::io::Result<()> {
+    modifier(|m| {
+        let parts: Vec<&str> = cle.split('.').collect();
+        let mut o = m;
+        for p in &parts[..parts.len() - 1] {
+            match o.get_mut(*p).and_then(Value::as_object_mut) {
+                Some(n) => o = n,
+                None => return,
+            }
+        }
+        o.shift_remove(parts[parts.len() - 1]);
+    })
+}
+
 pub fn pack() -> Value {
     serde_json::from_str(PACK).expect("config/pack.json illisible")
 }

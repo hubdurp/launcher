@@ -65,20 +65,20 @@ impl Ctx {
         Ctx { store: Store::lire(), cfg: crate::magasin::pack(), cle: secret::cle(), version: version.to_string() }
     }
 
-    fn mode_local(&self) -> bool {
+    pub fn mode_local(&self) -> bool {
         self.cfg["auth"]["mode"] == "offline"
     }
 
-    fn instances(&self) -> Vec<Value> {
+    pub fn instances(&self) -> Vec<Value> {
         let liste = if self.mode_local() { self.cfg.get("instances") } else { self.store.get("instancesCache") };
         liste.and_then(Value::as_array).cloned().unwrap_or_default()
     }
 
-    fn hub_token(&self) -> Option<String> {
+    pub fn hub_token(&self) -> Option<String> {
         secret::dechiffrer(self.cle.as_ref(), self.store.get("hubToken"))
     }
 
-    fn comptes(&self) -> Vec<Value> {
+    pub fn comptes(&self) -> Vec<Value> {
         self.store.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default()
     }
 
@@ -106,18 +106,18 @@ impl Ctx {
             .collect()
     }
 
-    fn active_stored(&self) -> Option<Value> {
+    pub fn active_stored(&self) -> Option<Value> {
         let liste = self.comptes_de_jeu();
         let actif = self.compte_actif();
         liste.iter().find(|a| a["uuid"].as_str().is_some() && a["uuid"].as_str() == actif).cloned().or_else(|| liste.first().cloned())
     }
 
-    fn mode_de(&self, i: &Value) -> &'static str {
+    pub fn mode_de(&self, i: &Value) -> &'static str {
         if self.premium_only() || i["account"] == "microsoft" { "microsoft" } else { "hub" }
     }
 
     /// `storedFor` : le compte qui jouera cette instance.
-    fn stored_for(&self, i: &Value) -> Option<Value> {
+    pub fn stored_for(&self, i: &Value) -> Option<Value> {
         let comptes = self.comptes();
         if self.mode_local() {
             return comptes.into_iter().find(|a| a["type"] == "offline");
@@ -137,7 +137,7 @@ impl Ctx {
             .cloned()
     }
 
-    fn current_id(&self) -> Value {
+    pub fn current_id(&self) -> Value {
         let liste = self.instances();
         let sauve = self.store.get("instance");
         if let Some(s) = sauve.filter(|s| liste.iter().any(|i| &i["id"] == *s)) {
@@ -146,12 +146,12 @@ impl Ctx {
         liste.first().map(|i| i["id"].clone()).unwrap_or(Value::Null)
     }
 
-    fn hub_origin(&self) -> Option<String> {
+    pub fn hub_origin(&self) -> Option<String> {
         url::Url::parse(self.cfg["auth"]["hubUrl"].as_str()?).ok().map(|u| u.origin().ascii_serialization())
     }
 }
 
-fn compte_public(a: Option<Value>) -> Value {
+pub fn compte_public(a: Option<Value>) -> Value {
     match a {
         Some(a) => json!({ "uuid": a["uuid"], "username": a["username"], "type": a["type"] }),
         None => Value::Null,
@@ -180,12 +180,12 @@ fn memoire_totale() -> u64 {
     0
 }
 
-fn ram_plafond() -> f64 {
+pub fn ram_plafond() -> f64 {
     4f64.max(32f64.min(ram_totale_go() - 2.0))
 }
 
 /// `ramPour` : memoire du jeu pour une instance, reglage global ou propre a l'instance.
-fn ram_pour(ctx: &Ctx, i: &Value) -> Value {
+pub fn ram_pour(ctx: &Ctx, i: &Value) -> Value {
     let brute = ctx.store.get("ram").cloned().unwrap_or_else(|| ctx.cfg["ram"].clone());
     let gmin = arrondi(nombre_ou(brute.get("min"), 2.0));
     let gmax = arrondi(nombre_ou(brute.get("max"), 6.0));
@@ -210,15 +210,63 @@ fn ram_pour(ctx: &Ctx, i: &Value) -> Value {
 
 /* ------------------------------------------------------------ vignettes */
 
-/// `thumbnail(url, { cacheOnly: true })` : la vignette deja fabriquee par Electron, sinon l'adresse.
-/// La fabrication (telechargement et reduction) vient avec le reseau, en phase 1.
-fn vignette(racine: &std::path::Path, v: Value) -> Value {
-    let Some(url) = v.as_str().filter(|u| u.starts_with("https://")) else { return v };
-    let nom = format!("{:x}.png", Sha1::digest(url.as_bytes()));
-    match std::fs::read(racine.join("cache").join("thumbs").join(nom)) {
-        Ok(png) => Value::from(format!("data:image/png;base64,{}", STANDARD.encode(png))),
-        Err(_) => v,
+const THUMB_PX: f64 = 128.0;
+static VIGNETTES: LazyLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = LazyLock::new(Default::default);
+
+/// `thumbnail` : logo d'instance reduit a la taille ou il s'affiche.
+///
+/// Le HUB sert les logos en grand ; WebView2, comme Chromium, les reduirait a
+/// 46 px sans mipmaps, crenele. On les reduit ici une fois (Lanczos), et on
+/// garde le resultat sur disque, dans le meme cache qu'Electron.
+async fn vignette(racine: &std::path::Path, v: Value, cache_only: bool) -> Value {
+    // Chemins locaux (mode developpement) : deja petits et toujours disponibles.
+    let Some(url) = v.as_str().filter(|u| u.starts_with("https://")).map(String::from) else { return v };
+    if let Some(d) = VIGNETTES.lock().unwrap().get(&url) {
+        return Value::from(d.clone());
     }
+    let file = racine.join("cache").join("thumbs").join(format!("{:x}.png", Sha1::digest(url.as_bytes())));
+    let mut png = tokio::fs::read(&file).await.ok();
+    // Premier affichage : on ne fait attendre personne sur le reseau.
+    if png.is_none() && cache_only {
+        return v;
+    }
+    if png.is_none() {
+        let fabrique = async {
+            let res = crate::net::client().get(&url).timeout(std::time::Duration::from_secs(8)).send().await.ok()?;
+            if !res.status().is_success() {
+                return None;
+            }
+            let octets = res.bytes().await.ok()?;
+            let sortie = tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
+                let img = image::load_from_memory(&octets).ok()?;
+                let (w, h) = (img.width() as f64, img.height() as f64);
+                let echelle = THUMB_PX / w.max(h);
+                let img = if echelle < 1.0 {
+                    img.resize_exact(crate::magasin::arrondi(w * echelle) as u32, crate::magasin::arrondi(h * echelle) as u32, image::imageops::FilterType::Lanczos3)
+                } else {
+                    img
+                };
+                let mut out = std::io::Cursor::new(Vec::new());
+                img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+                Some(out.into_inner())
+            })
+            .await
+            .ok()??;
+            if let Some(d) = file.parent() {
+                tokio::fs::create_dir_all(d).await.ok()?;
+            }
+            tokio::fs::write(&file, &sortie).await.ok()?;
+            Some(sortie)
+        };
+        // HUB injoignable et rien en cache : l'adresse d'origine, le navigateur fera au mieux.
+        match fabrique.await {
+            Some(p) => png = Some(p),
+            None => return v,
+        }
+    }
+    let data = format!("data:image/png;base64,{}", STANDARD.encode(png.unwrap()));
+    VIGNETTES.lock().unwrap().insert(url, data.clone());
+    Value::from(data)
 }
 
 /* ----------------------------------------------------------- app:state */
@@ -241,7 +289,7 @@ fn site_de(ctx: &Ctx, i: &Value) -> Value {
     json!({ "url": url, "gallery": galerie })
 }
 
-fn build_installe(ctx: &Ctx, racine: &std::path::Path, id: &str) -> Value {
+pub fn build_installe(ctx: &Ctx, racine: &std::path::Path, id: &str) -> Value {
     if let Some(n) = ctx.store.get(&format!("installedBuild.{id}")).and_then(Value::as_i64) {
         return Value::from(n);
     }
@@ -296,23 +344,11 @@ fn copier(dst: &mut Map<String, Value>, src: &Value, cle: &str) {
     }
 }
 
-pub fn app_state(ctx: &Ctx, rapide: bool) -> Value {
+pub async fn app_state(ctx: &Ctx, source: &str) -> Value {
     let (racine, _) = racine(&ctx.store);
-    // Sans reseau en phase 0 : l'etat complet est la derniere liste connue.
-    let source = if ctx.mode_local() {
-        "local"
-    } else if rapide {
-        "pending"
-    } else if ctx.store.get("instancesCache").is_some() {
-        "cache"
-    } else {
-        "none"
-    };
-
-    let instances: Vec<Value> = ctx
-        .instances()
-        .iter()
-        .map(|i| {
+    let mut instances: Vec<Value> = vec![];
+    for i in ctx.instances().iter() {
+        instances.push({
             let id = i["id"].as_str().unwrap_or("");
             let mut o = Map::new();
             for k in ["id", "name", "tagline", "summary"] {
@@ -331,7 +367,7 @@ pub fn app_state(ctx: &Ctx, rapide: bool) -> Value {
             if let Some(d) = degrade_sur(i.get("gradient")) {
                 o.insert("gradient".into(), d);
             }
-            o.insert("logo".into(), image_sure(Some(&vignette(&racine, image_sure(i.get("logo"))))));
+            o.insert("logo".into(), image_sure(Some(&vignette(&racine, image_sure(i.get("logo")), source == "pending").await)));
             o.insert("titleImage".into(), image_sure(i.get("titleImage")));
             o.insert("site".into(), site_de(ctx, i));
             copier(&mut o, i, "status");
@@ -351,8 +387,8 @@ pub fn app_state(ctx: &Ctx, rapide: bool) -> Value {
             o.insert("playing".into(), i.get("playing").cloned().unwrap_or(Value::Null));
             o.insert("lastPlayed".into(), ctx.store.get(&format!("lastPlayed.{id}")).filter(|v| vrai(Some(v))).cloned().unwrap_or(Value::from(0)));
             Value::Object(o)
-        })
-        .collect();
+        });
+    }
 
     let actif = ctx.compte_actif();
     let comptes: Vec<Value> = ctx
@@ -445,14 +481,60 @@ pub fn update_get() -> Value {
     json!({ "state": "idle" })
 }
 
-/// `news:list` hors reseau : le dernier fil recu, marque comme tel.
-pub fn news_list(ctx: &Ctx) -> Value {
-    if ctx.mode_local() {
-        return json!({ "items": ctx.cfg.get("news").cloned().unwrap_or(json!([])), "source": "local" });
+/* ------------------------------------------------- instance resolue */
+
+impl Ctx {
+    /// `resolveInstance` : ses champs propres priment sur les reglages communs.
+    ///
+    /// Ce qui touche au disque, a l'authentification ou au nettoyage ne vient
+    /// jamais du HUB : un HUB compromis ne doit pas pouvoir faire effacer
+    /// %APPDATA% ni detourner la connexion.
+    pub fn resolve(&self, id: &str, concurrency: usize) -> Result<crate::install::Cible, String> {
+        static VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[0-9][0-9A-Za-z.+-]{0,40}$").unwrap());
+        let i = self.instances().into_iter().find(|i| i["id"] == id).ok_or_else(|| format!("Instance inconnue : {id}"))?;
+        let texte = |v: &Value| match v {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            o => o.to_string(),
+        };
+        let (mc, loader) = (texte(&i["minecraft"]), texte(&i["loader"]));
+        if !VERSION.is_match(&mc) || !(loader == "latest" || VERSION.is_match(&loader)) {
+            return Err(format!("Version invalide pour {id}"));
+        }
+        let mut base = String::new();
+        if let Some(p) = i["packBaseUrl"].as_str().filter(|p| !p.is_empty()) {
+            let u = url::Url::parse(p).map_err(|e| e.to_string())?;
+            // Le jeton du joueur part avec chaque requete du pack : jamais hors du HUB.
+            if Some(u.origin().ascii_serialization()) != self.hub_origin() {
+                return Err(format!("Adresse de pack refusee pour {id}"));
+            }
+            base = u.as_str().trim_end_matches('/').to_string();
+        }
+        let token = self.hub_token();
+        let liste = |k: &str| self.cfg[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        Ok(crate::install::Cible {
+            id: id.to_string(),
+            minecraft: mc,
+            loader,
+            pack_headers: match (&token, base.is_empty()) {
+                (Some(t), false) => vec![("Authorization".into(), format!("Bearer {t}"))],
+                _ => vec![],
+            },
+            pack_base_url: base,
+            keep_folders: liste("keepFolders"),
+            strict_folders: if self.cfg["strictFolders"].is_array() { liste("strictFolders") } else { vec!["mods".into()] },
+            allowed_hashes: liste("allowedHashes"),
+            archive_threshold: self.cfg["archiveThreshold"].as_f64().unwrap_or(0.3),
+            concurrency: concurrency.max(1),
+        })
     }
-    match ctx.store.get("newsCache").filter(|v| vrai(Some(v))) {
-        Some(c) => json!({ "items": c, "source": "cache" }),
-        None => json!({ "items": [], "source": "none" }),
+
+    pub fn instance(&self, id: &str) -> Option<Value> {
+        self.instances().into_iter().find(|i| i["id"] == id)
+    }
+
+    pub fn connue(&self, id: &str) -> Result<Value, String> {
+        self.instance(id).ok_or_else(|| "Instance inconnue".to_string())
     }
 }
 

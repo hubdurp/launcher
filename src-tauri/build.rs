@@ -11,6 +11,38 @@ const COMMANDES: &[&str] = &[
     "instances_playing",
     "game_activity",
     "hub_status",
+    "instance_select",
+    "instance_status",
+    "instance_size",
+    "instance_disk",
+    "instance_uninstall",
+    "game_play",
+    "install_pause",
+    "install_cancel",
+    "settings_set",
+    "game_settings_set",
+    "settings_ram",
+    "game_reset_video",
+    "options_sources",
+    "options_import",
+    "mods_view_cmd",
+    "mods_optional",
+    "mods_add",
+    "mods_toggle",
+    "mods_remove",
+    "mods_folder",
+    "mods_updates",
+    "mods_update",
+    "packs_view_cmd",
+    "packs_add",
+    "packs_remove",
+    "packs_folder",
+    "packs_sources",
+    "packs_source_list",
+    "packs_import",
+    "open_game_dir",
+    "open_data_dir",
+    "open_external",
     "whatsnew_seen",
     "window_minimize",
     "window_toggle_maximize",
@@ -20,7 +52,25 @@ const COMMANDES: &[&str] = &[
     "window_drag",
 ];
 
+/// La capacite est ecrite d'apres la meme liste : une commande ajoutee ici est
+/// permise a la fenetre principale, et a elle seule, sans liste a tenir a la main.
+fn capacite() {
+    let mut permissions: Vec<String> = COMMANDES.iter().map(|c| format!("allow-{}", c.replace('_', "-"))).collect();
+    permissions.push("core:event:allow-listen".into());
+    permissions.push("core:event:allow-unlisten".into());
+    let json = format!(
+        "{{\n  \"$schema\": \"../gen/schemas/desktop-schema.json\",\n  \"identifier\": \"principale\",\n  \"description\": \"Fenetre principale, interface servie par le protocole hub: uniquement. Fichier ecrit par build.rs.\",\n  \"windows\": [\"principale\"],\n  \"webviews\": [\"principale\"],\n  \"permissions\": [\n{}\n  ]\n}}\n",
+        permissions.iter().map(|p| format!("    \"{p}\"")).collect::<Vec<_>>().join(",\n")
+    );
+    let chemin = std::path::Path::new("capabilities/principale.json");
+    // Reecrit seulement s'il change : sinon cargo reconstruirait a chaque fois.
+    if std::fs::read_to_string(chemin).ok().as_deref() != Some(json.as_str()) {
+        std::fs::write(chemin, json).expect("capacite");
+    }
+}
+
 fn main() {
+    capacite();
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDES)),

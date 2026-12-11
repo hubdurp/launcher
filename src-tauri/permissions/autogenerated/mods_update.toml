@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mods-update"
+description = "Enables the mods_update command without any pre-configured scope."
+commands.allow = ["mods_update"]
+
+[[permission]]
+identifier = "deny-mods-update"
+description = "Denies the mods_update command without any pre-configured scope."
+commands.deny = ["mods_update"]

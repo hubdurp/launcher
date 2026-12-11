@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mods-optional"
+description = "Enables the mods_optional command without any pre-configured scope."
+commands.allow = ["mods_optional"]
+
+[[permission]]
+identifier = "deny-mods-optional"
+description = "Denies the mods_optional command without any pre-configured scope."
+commands.deny = ["mods_optional"]

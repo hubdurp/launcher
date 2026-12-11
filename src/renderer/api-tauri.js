@@ -30,6 +30,38 @@
     'game:activity': ['game_activity', []],
     'hub:status': ['hub_status', []],
     'whatsnew:seen': ['whatsnew_seen', []],
+    'instance:select': ['instance_select', ['id']],
+    'instance:status': ['instance_status', ['id']],
+    'instance:size': ['instance_size', ['id']],
+    'instance:disk': ['instance_disk', ['id']],
+    'instance:uninstall': ['instance_uninstall', ['id', 'opts']],
+    'game:play': ['game_play', ['opts']],
+    'install:pause': ['install_pause', ['v']],
+    'install:cancel': ['install_cancel', []],
+    'settings:set': ['settings_set', ['patch']],
+    'game:settings:set': ['game_settings_set', ['patch']],
+    'settings:ram': ['settings_ram', ['ram']],
+    'game:resetVideo': ['game_reset_video', ['id']],
+    'options:sources': ['options_sources', ['id']],
+    'options:import': ['options_import', ['id', 'key']],
+    'mods:view': ['mods_view_cmd', ['id']],
+    'mods:optional': ['mods_optional', ['id', 'key', 'enabled']],
+    'mods:add': ['mods_add', ['id', 'files']],
+    'mods:toggle': ['mods_toggle', ['id', 'file', 'enabled']],
+    'mods:remove': ['mods_remove', ['id', 'file']],
+    'mods:folder': ['mods_folder', ['id']],
+    'mods:updates': ['mods_updates', ['id']],
+    'mods:update': ['mods_update', ['id', 'file']],
+    'packs:view': ['packs_view_cmd', ['id', 'kind']],
+    'packs:add': ['packs_add', ['id', 'kind', 'files']],
+    'packs:remove': ['packs_remove', ['id', 'kind', 'file']],
+    'packs:folder': ['packs_folder', ['id', 'kind']],
+    'packs:sources': ['packs_sources', ['id', 'kind']],
+    'packs:sourceList': ['packs_source_list', ['id', 'kind', 'key']],
+    'packs:import': ['packs_import', ['id', 'kind', 'key', 'files']],
+    'open:gameDir': ['open_game_dir', ['id', 'sub']],
+    'open:dataDir': ['open_data_dir', []],
+    'open:external': ['open_external', ['url']],
     'window:minimize': ['window_minimize', []],
     'window:toggleMaximize': ['window_toggle_maximize', []],
     'window:toggleFullScreen': ['window_toggle_full_screen', []],
@@ -42,7 +74,7 @@
     if (!porte) return Promise.reject(new Error(`Pas encore porté : ${canal}`));
     const [commande, noms] = porte;
     const args = {};
-    noms.forEach((n, k) => { if (valeurs[k] !== undefined) args[n] = valeurs[k]; });
+    noms.forEach((n, k) => { if (valeurs[k] !== undefined && valeurs[k] !== null) args[n] = valeurs[k]; });
     return T.invoke(commande, args);
   }
 
@@ -102,9 +134,10 @@
     setSettings: i('settings:set'),
     hardware: i('system:hardware'),
     whatsNewSeen: i('whatsnew:seen'),
-    // Le glisser-deposer passera par l'evenement natif de Tauri (phase 1) :
-    // d'ici la, aucun chemin, ce que rend aussi Electron pour un objet qui n'est pas un fichier.
-    pathOf: () => '',
+    // Chemin d'un fichier depose : seuls les fichiers fabriques plus bas, a
+    // partir de l'evenement natif de Tauri, en ont un. Le processus natif
+    // n'acceptera de toute facon que les chemins qu'il a lui-meme vu deposer.
+    pathOf: (file) => chemins.get(file) || '',
 
     login: i('auth:login'),
     register: i('auth:register'),
@@ -182,6 +215,42 @@
     chooseProfileImage: i('chat:chooseProfileImage'),
     close: () => envoyer('window:close'),
   };
+
+  /*
+   * Glisser-deposer : WebView2 ne donne pas les chemins des fichiers deposes,
+   * et le gestionnaire natif de Tauri les intercepte. On rejoue donc
+   * dragenter, dragover, dragleave et drop sur l'element vise, avec des
+   * fichiers dont pathOf connait le chemin : la page ne change pas.
+   */
+  const chemins = new WeakMap();
+  let transfert = null;
+  let survole = null;
+  const elementEn = (x, y) => document.elementFromPoint(x / devicePixelRatio, y / devicePixelRatio) || document.body;
+  const rejouer = (type, cible, x, y) => {
+    cible.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfert, clientX: x / devicePixelRatio, clientY: y / devicePixelRatio }));
+  };
+  ecouter('fichiers:glisses', ({ etat, chemins: liste, x, y }) => {
+    if (etat === 'enter') {
+      transfert = new DataTransfer();
+      for (const c of liste || []) {
+        const f = new File([], c.split(/[\\/]/).pop());
+        chemins.set(f, c);
+        transfert.items.add(f);
+      }
+      survole = elementEn(x, y);
+      rejouer('dragenter', survole, x, y);
+      return;
+    }
+    if (!transfert) return;
+    if (etat === 'over') {
+      const el = elementEn(x, y);
+      if (el !== survole) { if (survole) rejouer('dragleave', survole, x, y); survole = el; rejouer('dragenter', el, x, y); }
+      rejouer('dragover', el, x, y);
+      return;
+    }
+    if (etat === 'leave') { if (survole) rejouer('dragleave', survole, 0, 0); transfert = null; survole = null; return; }
+    if (etat === 'drop') { rejouer('drop', elementEn(x, y), x, y); transfert = null; survole = null; }
+  });
 
   // Non modifiable par la page, comme l'objet pose par contextBridge.
   Object.defineProperty(window, 'launcher', { value: Object.freeze(launcher), enumerable: true });

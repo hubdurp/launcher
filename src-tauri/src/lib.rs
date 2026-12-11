@@ -4,10 +4,26 @@
 //! `api-tauri.js` expose le meme `window.launcher` que `preload.js`, au-dessus
 //! des commandes declarees ici.
 
+mod commandes;
 mod etat;
+mod fabric;
+mod guide;
+mod hub;
+mod install;
 mod interface;
 mod magasin;
+mod modrinth;
+mod mods;
+mod mojang;
+mod net;
+mod options;
+mod pack;
+mod packs;
+mod paths;
+mod progress;
+mod rules;
 mod secret;
+mod state;
 
 use serde_json::{json, Value};
 use tauri::image::Image;
@@ -15,7 +31,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// Seule fenetre de l'application. Les commandes n'obeissent qu'a elle.
-const PRINCIPALE: &str = "principale";
+pub(crate) const PRINCIPALE: &str = "principale";
 
 /// Pont vers l'interface, injecte avant tout script de la page, comme un preload.
 static PONT: &str = include_str!("../../src/renderer/api-tauri.js");
@@ -28,7 +44,7 @@ static PONT: &str = include_str!("../../src/renderer/api-tauri.js");
 /// Les capacites Tauri limitent deja les commandes a cette fenetre et aux
 /// origines locales ; ce controle de plus vaut pour le jour ou une seconde
 /// fenetre, un cadre ou une page distante apparaitraient par megarde.
-fn expediteur_sur(webview: &tauri::Webview) -> Result<(), String> {
+pub(crate) fn expediteur_sur(webview: &tauri::Webview) -> Result<(), String> {
     let origine_ok = webview.url().map(|u| u.origin().ascii_serialization() == interface::ORIGINE).unwrap_or(false);
     if webview.label() == PRINCIPALE && webview.window().label() == PRINCIPALE && origine_ok {
         Ok(())
@@ -42,20 +58,6 @@ fn ctx(app: &AppHandle) -> etat::Ctx {
 }
 
 /* ---------------------------------------------------------- commandes */
-
-#[derive(serde::Deserialize, Default)]
-struct OptionsEtat {
-    #[serde(default)]
-    fast: bool,
-}
-
-#[tauri::command]
-fn app_state(app: AppHandle, webview: tauri::Webview, options: Option<OptionsEtat>) -> Result<Value, String> {
-    expediteur_sur(&webview)?;
-    let rapide = options.unwrap_or_default().fast;
-    // Lecture de fichiers et DPAPI : quelques millisecondes, sans reseau en phase 0.
-    Ok(etat::app_state(&ctx(&app), rapide))
-}
 
 #[tauri::command]
 fn settings_get(app: AppHandle, webview: tauri::Webview) -> Result<Value, String> {
@@ -75,19 +77,6 @@ fn update_get(webview: tauri::Webview) -> Result<Value, String> {
     Ok(etat::update_get())
 }
 
-#[tauri::command]
-fn news_list(app: AppHandle, webview: tauri::Webview) -> Result<Value, String> {
-    expediteur_sur(&webview)?;
-    Ok(etat::news_list(&ctx(&app)))
-}
-
-/// Joueurs en jeu selon le HUB : sans reseau, la table vide qu'Electron rend sur un echec.
-#[tauri::command]
-fn instances_playing(webview: tauri::Webview) -> Result<Value, String> {
-    expediteur_sur(&webview)?;
-    Ok(json!({}))
-}
-
 /// Notes du launcher vues. Electron l'ecrit dans le store ; ici rien n'est
 /// ecrit tant que les deux versions partagent ce fichier (les notes
 /// reviendront a chaque ouverture de la version Tauri, sans gene pour Electron).
@@ -95,13 +84,6 @@ fn instances_playing(webview: tauri::Webview) -> Result<Value, String> {
 fn whatsnew_seen(webview: tauri::Webview) -> Result<bool, String> {
     expediteur_sur(&webview)?;
     Ok(true)
-}
-
-/// Aucune installation ni partie ne peut etre en cours avant la phase 1.
-#[tauri::command]
-fn game_activity(webview: tauri::Webview) -> Result<Value, String> {
-    expediteur_sur(&webview)?;
-    Ok(Value::Null)
 }
 
 /// Etat initial de la sonde du HUB, qui arrive avec le reseau.
@@ -221,9 +203,6 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // Montree au premier affichage de la page, comme `ready-to-show`.
         .visible(false)
         .initialization_script(PONT)
-        // Glisser un fichier sur la fenetre ne doit pas naviguer vers lui ; le
-        // depot de mods (phase 1) passera par l'evenement natif de Tauri.
-        .disable_drag_drop_handler()
         // Aucune navigation hors de l'interface ; les liens web partiront dans
         // le navigateur avec `open:external` (phase 1).
         .on_navigation(|u| u.origin().ascii_serialization() == interface::ORIGINE)
@@ -250,6 +229,27 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let fenetre = w.as_ref().window();
     w.on_window_event(move |ev| match ev {
         WindowEvent::Resized(_) => envoyer_etat(&fenetre),
+        // Glisser-deposer : seuls les chemins vus ici seront acceptes par
+        // mods:add et packs:add (equivalent de `cheminsDeposes`). La page recoit
+        // de quoi rejouer dragenter, dragover et drop sur l'element vise.
+        WindowEvent::DragDrop(d) => {
+            use tauri::DragDropEvent as D;
+            let (etat, chemins, pos) = match d {
+                D::Enter { paths, position } => ("enter", paths.clone(), Some(*position)),
+                D::Over { position } => ("over", vec![], Some(*position)),
+                D::Drop { paths, position } => {
+                    commandes::noter_deposes(paths);
+                    ("drop", paths.clone(), Some(*position))
+                }
+                D::Leave => ("leave", vec![], None),
+                _ => return,
+            };
+            let _ = fenetre.emit_to(
+                PRINCIPALE,
+                "fichiers:glisses",
+                json!({ "etat": etat, "chemins": chemins, "x": pos.map(|p| p.x), "y": pos.map(|p| p.y) }),
+            );
+        }
         // Changement de theme pendant que le launcher est ouvert : l'icone suit.
         WindowEvent::ThemeChanged(_) => {
             if let Some(i) = icone() {
@@ -265,14 +265,48 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 pub fn run() {
     tauri::Builder::default()
         .register_uri_scheme_protocol(interface::SCHEMA, |ctx, requete| interface::repondre(ctx.app_handle(), &requete))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            app_state,
+            commandes::app_state,
+            commandes::news_list,
+            commandes::instances_playing,
+            commandes::instance_select,
+            commandes::instance_status,
+            commandes::instance_size,
+            commandes::instance_disk,
+            commandes::instance_uninstall,
+            commandes::game_play,
+            commandes::game_activity,
+            commandes::install_pause,
+            commandes::install_cancel,
+            commandes::settings_set,
+            commandes::game_settings_set,
+            commandes::settings_ram,
+            commandes::game_reset_video,
+            commandes::options_sources,
+            commandes::options_import,
+            commandes::mods_view_cmd,
+            commandes::mods_optional,
+            commandes::mods_add,
+            commandes::mods_toggle,
+            commandes::mods_remove,
+            commandes::mods_folder,
+            commandes::mods_updates,
+            commandes::mods_update,
+            commandes::packs_view_cmd,
+            commandes::packs_add,
+            commandes::packs_remove,
+            commandes::packs_folder,
+            commandes::packs_sources,
+            commandes::packs_source_list,
+            commandes::packs_import,
+            commandes::open_game_dir,
+            commandes::open_data_dir,
+            commandes::open_external,
             settings_get,
             game_settings,
             update_get,
-            news_list,
-            instances_playing,
-            game_activity,
             hub_status,
             whatsnew_seen,
             window_minimize,
@@ -283,6 +317,9 @@ pub fn run() {
             window_drag,
         ])
         .setup(|app| {
+            // Limite de vitesse choisie par le joueur, valable des le premier telechargement.
+            let r = etat::reglages(&ctx(app.handle()));
+            net::set_speed_limit(magasin::nombre_ou(r.get("speedLimit"), 0.0) * 1024.0 * 1024.0);
             creer_fenetre(app.handle())?;
             Ok(())
         })
