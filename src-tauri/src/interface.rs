@@ -70,6 +70,11 @@ pub fn repondre<R: Runtime>(app: &AppHandle<R>, requete: &Request<Vec<u8>>) -> R
         return refus(StatusCode::METHOD_NOT_ALLOWED);
     }
     let Some(chemin) = chemin_sur(requete.uri().path()) else { return refus(StatusCode::BAD_REQUEST) };
+    // WebView2 demande une icone d'onglet que file:// ne demandait pas : la
+    // fenetre a deja la sienne, on repond « rien » plutot qu'une erreur en console.
+    if chemin == "favicon.ico" {
+        return refus(StatusCode::NO_CONTENT);
+    }
     let Some((octets, mime)) = fichier(app, &chemin) else { return refus(StatusCode::NOT_FOUND) };
 
     let mut r = Response::builder()
