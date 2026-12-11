@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.1.58",
+    "date": "2026-12-11",
+    "items": [
+      "Mise à jour de sécurité : la lecture des archives est corrigée."
+    ]
+  },
+  {
     "version": "0.1.57",
     "date": "2026-12-11",
     "items": [
