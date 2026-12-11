@@ -1,0 +1,26 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "principale",
+  "description": "Fenetre principale, interface servie par le protocole hub: uniquement.",
+  "windows": ["principale"],
+  "webviews": ["principale"],
+  "permissions": [
+    "allow-app-state",
+    "allow-settings-get",
+    "allow-game-settings",
+    "allow-update-get",
+    "allow-news-list",
+    "allow-instances-playing",
+    "allow-game-activity",
+    "allow-hub-status",
+    "allow-whatsnew-seen",
+    "allow-window-minimize",
+    "allow-window-toggle-maximize",
+    "allow-window-toggle-full-screen",
+    "allow-window-close",
+    "allow-window-show",
+    "allow-window-drag",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
