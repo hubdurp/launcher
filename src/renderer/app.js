@@ -114,13 +114,33 @@ async function init() {
   $('tabServers').onclick = () => showDiscover();
   $('tabFriends').onclick = () => showFriends();
   $('tabAccount').onclick = () => showAccount();
-  // Messages non lus des amis : une pastille sur l'entree Amis.
+  // Pastille de l'entree Amis. Une seule a la fois, par priorite : messages non lus
+  // (compteur rouge), demandes d'ami et invitations (compteur ambre), groupe rejoint
+  // (point). Le compteur des messages prend un liseré ambre si une demande attend aussi.
   addEventListener('hub-amis:non-lus', (e) => {
-    const n = Number(e.detail?.total) || 0;
-    let b = $('tabFriends').querySelector('.count');
-    if (!b) { b = document.createElement('b'); b.className = 'count'; $('tabFriends').append(b); }
-    b.textContent = n > 99 ? '99+' : String(n);
-    b.hidden = !n;
+    const d = e.detail || {};
+    const messages = Number(d.messages ?? d.total) || 0;
+    const amis = Number(d.demandes) || 0;
+    const groupes = Number(d.invitations) || 0;
+    const nouveaux = Number(d.groupes) || 0;
+    const demandes = amis + groupes;
+    const tab = $('tabFriends');
+    let b = tab.querySelector('.ping');
+    if (!b) { b = document.createElement('b'); b.className = 'ping'; tab.append(b); }
+    const compte = (n) => (n > 99 ? '99+' : String(n));
+    b.dataset.genre = messages ? 'messages' : demandes ? 'demande' : 'groupe';
+    b.textContent = messages ? compte(messages) : demandes ? compte(demandes) : '';
+    b.classList.toggle('et-demande', Boolean(messages && demandes));
+    b.hidden = !(messages || demandes || nouveaux);
+    const pl = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+    const motifs = [
+      messages && pl(messages, 'message non lu', 'messages non lus'),
+      amis && pl(amis, 'demande d’ami', 'demandes d’ami'),
+      groupes && pl(groupes, 'invitation de groupe', 'invitations de groupe'),
+      nouveaux && pl(nouveaux, 'nouveau groupe', 'nouveaux groupes'),
+    ].filter(Boolean);
+    if (motifs.length) tab.title = motifs.join(' · ');
+    else tab.removeAttribute('title');
   });
   // Rejoindre un ami : on passe par la page du serveur, qui montre l'avancement.
   addEventListener('hub-amis:rejoindre', async (e) => {

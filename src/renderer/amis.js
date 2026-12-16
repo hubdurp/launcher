@@ -10,8 +10,10 @@
  *
  * Messagerie : sondage toutes les 2 s quand une conversation est sous les
  * yeux, 20 s sinon (page fermee comprise, pour les non lus et les
- * notifications). A chaque changement du total de non lus, l'evenement
- * « hub-amis:non-lus » part sur window avec `detail.total`.
+ * notifications). A chaque changement de ce qui attend le joueur, l'evenement
+ * « hub-amis:non-lus » part sur window : `detail.total` (messages non lus),
+ * `demandes` (demandes d'ami recues), `invitations` (groupes), `groupes`
+ * (groupes rejoints sans les avoir ouverts).
  *
  * Tout ce qui vient du reseau passe par esc() avant d'entrer dans le HTML.
  * La politique de securite interdit les attributs style : rien de tel ici.
@@ -20,6 +22,10 @@
 (function () {
   const api = window.launcher;
   const POLL_MS = 20 * 1000;
+  /** Page fermee : les demandes d'ami arrivent quand meme jusqu'a la pastille. */
+  const SNAP_LENT_MS = 60 * 1000;
+  /** Groupes deja vus par compte : un groupe absent de la liste est un ajout recent. */
+  const CLE_GROUPES = 'hub.amis.groupesVus';
   const CHAT_VIF_MS = 2 * 1000;
   const CHAT_LENT_MS = 20 * 1000;
   const MAX_TEXTE = 1000;
@@ -214,6 +220,9 @@
     liensV: 0,
     maPartie: null,
     invites: [],
+    // Groupes ou le joueur a ete ajoute sans les avoir encore ouverts.
+    nouveaux: new Set(),
+    etat: '',
     reglages: false,
     // Bio et banniere d'un ami, repliables depuis l'en-tete.
     profil: true,
@@ -371,17 +380,120 @@
   /* ------------------------------------------------------------- donnees */
 
   async function charger() {
+    const avant = state.snap;
     try {
       state.snap = await api.friendsSnapshot();
       state.error = null;
     } catch (err) {
       state.error = message(err);
     }
+    if (avant && state.snap !== avant) signalerAmis(avant, state.snap);
     if (state.selected && !trouverAmi(state.selected)) {
       state.selected = null;
       if (state.vue === 'ami') choisir(null, null);
     }
-    rendre();
+    // Le sondage de la messagerie a pu passer avant le premier instantane, sans savoir qui est le joueur.
+    reperGroupes(true);
+    publierEtat();
+    if (state.open) rendre();
+  }
+
+  /** Demande recue, demande acceptee : rien ne les montrait hors de l'onglet Demandes. */
+  function signalerAmis(avant, apres) {
+    if (typeof window.notifier !== 'function') return;
+    const connues = new Set(avant.incoming.map((r) => r.id));
+    const surDemandes = attentif() && state.tab === 'demandes';
+    for (const r of apres.incoming) {
+      if (connues.has(r.id) || surDemandes) continue;
+      window.notifier('amis', 'Demande d’ami', `${r.user?.name || 'Un joueur'} veut t’ajouter en ami.`);
+    }
+    const amis = new Set(apres.friends.map((f) => f.id));
+    const encore = new Set(apres.outgoing.map((r) => r.id));
+    for (const r of avant.outgoing) {
+      if (encore.has(r.id) || !r.user || !amis.has(r.user.id)) continue;
+      window.notifier('amis', 'Demande acceptée', `${r.user.name || 'Ce joueur'} a accepté ta demande d’ami.`);
+    }
+  }
+
+  /* --------------------------------------------------------- pastilles */
+
+  function groupesVus(moi) {
+    try {
+      const t = JSON.parse(localStorage.getItem(CLE_GROUPES) || '{}') || {};
+      return Array.isArray(t[moi]) ? t[moi] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function retenirGroupes(moi, ids) {
+    try {
+      const t = JSON.parse(localStorage.getItem(CLE_GROUPES) || '{}') || {};
+      t[moi] = [...new Set(ids)].slice(-200);
+      localStorage.setItem(CLE_GROUPES, JSON.stringify(t));
+    } catch { /* stockage plein ou refuse : la pastille ne survivra pas au redemarrage */ }
+  }
+
+  /**
+   * Ajout direct a un groupe (reglage « mes amis » de l'invite) : le HUB ne
+   * compte pas l'evenement comme non lu. Un groupe inconnu de la liste
+   * retenue devient donc « nouveau » jusqu'a son ouverture.
+   */
+  function reperGroupes(premier) {
+    const moi = moiId();
+    if (!moi || state.convs === null) return;
+    const ids = groupes().map((c) => c.id);
+    const vus = groupesVus(moi);
+    if (vus === null) {
+      // Premiere fois sur ce poste : tout ce qui existe deja est connu.
+      retenirGroupes(moi, ids);
+      return;
+    }
+    const connus = new Set(vus);
+    for (const c of groupes()) {
+      if (connus.has(c.id) || state.nouveaux.has(c.id)) continue;
+      // Cree par le joueur, ou invitation qu'il vient d'accepter : il le sait deja.
+      if (c.ownerId === moi || state.busy.has('creer') || (state.vue === 'groupe' && state.groupe === c.id)) {
+        connus.add(c.id);
+        continue;
+      }
+      state.nouveaux.add(c.id);
+      const l = c.last;
+      if (!premier && typeof window.notifier === 'function') {
+        const par = l && l.kind === 'join' && l.targetId === moi && l.authorId && l.authorId !== moi ? joueur(l.authorId).name : null;
+        window.notifier('amis', c.name || 'Groupe', par ? `${par} t’a ajouté au groupe.` : 'Tu as été ajouté au groupe.');
+      }
+    }
+    for (const id of [...state.nouveaux]) if (!ids.includes(id)) state.nouveaux.delete(id);
+    retenirGroupes(moi, ids.filter((id) => connus.has(id) && !state.nouveaux.has(id)));
+  }
+
+  /** Groupe ouvert : il n'est plus nouveau. */
+  function groupeVu(id) {
+    const moi = moiId();
+    state.nouveaux.delete(id);
+    if (!moi) return;
+    // Sans liste retenue, reperGroupes l'amorcera avec tous les groupes : rien a ecrire ici.
+    const vus = groupesVus(moi);
+    if (vus && !vus.includes(id)) retenirGroupes(moi, [...vus, id]);
+  }
+
+  /**
+   * Ce qui attend le joueur, pour la pastille de la barre laterale.
+   * `total` reste le nombre de messages non lus, comme avant.
+   */
+  function publierEtat() {
+    const detail = {
+      total: Number(state.nonLus) || 0,
+      messages: Number(state.nonLus) || 0,
+      demandes: state.snap ? state.snap.incoming.length : 0,
+      invitations: state.invites.length,
+      groupes: state.nouveaux.size,
+    };
+    const cle = JSON.stringify(detail);
+    if (cle === state.etat) return;
+    state.etat = cle;
+    window.dispatchEvent(new CustomEvent('hub-amis:non-lus', { detail }));
   }
 
   async function chargerSuggestions() {
@@ -454,7 +566,10 @@
   function choisir(vue, id) {
     state.vue = vue;
     if (vue === 'ami') state.selected = id;
-    if (vue === 'groupe') state.groupe = id;
+    if (vue === 'groupe') {
+      state.groupe = id;
+      if (id) groupeVu(id);
+    }
     state.confirmRemove = null;
     state.confirmLeave = null;
     state.inviter = false;
@@ -508,8 +623,16 @@
   function appliquer(r, chat) {
     const avant = new Map((state.convs || []).map((c) => [c.id, c.unread]));
     const premier = state.convs === null;
+    const invitesAvant = new Set(state.invites.map((i) => i.id));
     state.convs = Array.isArray(r.conversations) ? r.conversations : [];
     state.invites = Array.isArray(r.invites) ? r.invites : [];
+    if (!premier && typeof window.notifier === 'function' && !(attentif() && state.tab === 'demandes')) {
+      for (const i of state.invites) {
+        if (invitesAvant.has(i.id)) continue;
+        window.notifier('amis', i.name || 'Groupe', `${i.by?.name || 'Un ami'} t’invite dans le groupe.`);
+      }
+    }
+    reperGroupes(premier);
 
     // Conversation ouverte : seulement si le joueur n'a pas change de cible entre temps.
     let neufsDautrui = [];
@@ -551,11 +674,8 @@
 
     notifier(avant, premier, neufsDautrui);
 
-    const total = Number(r.unread) || 0;
-    if (total !== state.nonLus) {
-      state.nonLus = total;
-      window.dispatchEvent(new CustomEvent('hub-amis:non-lus', { detail: { total } }));
-    }
+    state.nonLus = Number(r.unread) || 0;
+    publierEtat();
 
     if (state.root && state.open) {
       rendreOnglets();
@@ -940,7 +1060,11 @@
     el.textContent = state.error || '';
   }
 
-  const badge = (n) => (n > 0 ? ` <span class="amis-badge">${n > 99 ? '99+' : n}</span>` : '');
+  /** Pastilles : compteur rouge des non lus, compteur ambre des demandes, point des groupes rejoints. */
+  const badge = (n, genre = 'messages') => (n > 0
+    ? ` <span class="amis-badge" data-genre="${genre}" title="${esc(genre === 'demande' ? `${n} en attente` : `${n} non lu${n > 1 ? 's' : ''}`)}">${n > 99 ? '99+' : n}</span>`
+    : '');
+  const pointNouveau = (titre) => ` <i class="amis-point" title="${esc(titre)}" aria-label="${esc(titre)}"></i>`;
 
   function rendreOnglets() {
     const s = state.snap;
@@ -954,8 +1078,9 @@
       `<button class="amis-onglet${state.tab === id ? ' actif' : ''}" data-act="onglet" data-tab="${id}">${label}${extra}</button>`;
     zone('onglets').innerHTML =
       onglet('amis', 'Amis', ` <span class="amis-compte">${enLigne}/${n}</span>${badge(nonLusAmis)}`) +
-      onglet('groupes', 'Groupes', ` <span class="amis-compte">${groupes().length}</span>${badge(nonLusGroupes)}`) +
-      onglet('demandes', 'Demandes', badge(recues)) +
+      onglet('groupes', 'Groupes', ` <span class="amis-compte">${groupes().length}</span>${
+        nonLusGroupes ? badge(nonLusGroupes) : state.nouveaux.size ? pointNouveau('Nouveau groupe') : ''}`) +
+      onglet('demandes', 'Demandes', badge(recues, 'demande')) +
       onglet('suggestions', 'Suggestions');
     const filtre = state.root.querySelector('[data-champ="filtre"]');
     filtre.hidden = state.tab === 'suggestions';
@@ -994,7 +1119,7 @@
     return `<div class="amis-vide">${esc(texte)}</div>`;
   }
 
-  const pastilleNonLus = (n) => (n > 0 ? `<span class="amis-badge amis-badge-ligne">${n > 99 ? '99+' : n}</span>` : '');
+  const pastilleNonLus = (n) => (n > 0 ? `<span class="amis-badge amis-badge-ligne" data-genre="messages" title="${esc(`${n} non lu${n > 1 ? 's' : ''}`)}">${n > 99 ? '99+' : n}</span>` : '');
 
   /** Apercu du dernier message d'un groupe. */
   function apercu(c) {
@@ -1043,7 +1168,7 @@
           act: 'choisir-groupe',
           id: c.id,
           actif: state.vue === 'groupe' && state.groupe === c.id,
-          droite: pastilleNonLus(c.unread || 0),
+          droite: c.unread ? pastilleNonLus(c.unread) : state.nouveaux.has(c.id) ? pointNouveau('Nouveau groupe') : '',
         })).join('')
         : vide(groupes().length ? 'Aucun groupe ne correspond' : 'Aucun groupe');
       return;
@@ -1361,20 +1486,34 @@
       + (c.pending || []).filter(Boolean).map((m) => membre(m, 'amis-membre-attente', 'Invité')).join('');
   }
 
-  /** Texte d'un evenement de groupe. */
-  function evenement(m) {
-    const qui = m.authorId === moiId() ? 'Toi' : joueur(m.authorId).name;
-    const cible = m.targetId === moiId() ? 'toi' : joueur(m.targetId).name;
-    const a = qui === 'Toi' ? 'Tu as' : `${qui} a`;
+  /**
+   * Evenement de groupe en morceaux : texte simple, ou nom a mettre en gras.
+   * « join » part du HUB a l'arrivee effective : ajout direct ou invitation
+   * acceptee, signe par l'inviteur, ou par l'arrivant si l'inviteur est parti.
+   */
+  function morceauxEvenement(m) {
+    const moi = moiId();
+    const auteurMoi = m.authorId === moi;
+    const nom = (id) => ({ b: joueur(id).name });
+    const sujet = auteurMoi ? ['Tu as'] : [nom(m.authorId), ' a'];
     switch (m.kind) {
-      case 'create': return `${a} créé le groupe ${m.text || ''}`.trim();
-      case 'join': return cible === 'toi' ? `${qui} t’a invité` : `${a} invité ${cible}`;
-      case 'leave': return `${a} quitté le groupe`;
-      case 'rename': return `${a} renommé le groupe en ${m.text || ''}`.trim();
-      case 'logo': return `${a} changé le logo du groupe`;
-      default: return '';
+      case 'create': return [...sujet, ' créé le groupe', ...(m.text ? [' ', { b: m.text }] : [])];
+      case 'join':
+        if (!m.targetId || m.targetId === m.authorId) return [...sujet, ' rejoint le groupe'];
+        if (m.targetId === moi) return [nom(m.authorId), ' t’a ajouté au groupe'];
+        return [...sujet, ' ajouté ', nom(m.targetId), ' au groupe'];
+      case 'leave': return [...sujet, ' quitté le groupe'];
+      case 'rename': return [...sujet, ' renommé le groupe', ...(m.text ? [' en ', { b: m.text }] : [])];
+      case 'logo': return [...sujet, ' changé le logo du groupe'];
+      default: return [];
     }
   }
+
+  /** Texte d'un evenement de groupe (apercu de la liste). */
+  const evenement = (m) => morceauxEvenement(m).map((x) => (typeof x === 'string' ? x : x.b)).join('');
+
+  /** Meme texte pour le fil, noms en gras, tout echappe. */
+  const evenementHtml = (m) => morceauxEvenement(m).map((x) => (typeof x === 'string' ? esc(x) : `<b>${esc(x.b)}</b>`)).join('');
 
   /** « Est en train d'ecrire », sous le fil. */
   function rendreEcrit() {
@@ -1551,8 +1690,12 @@
           n++;
         }
         const dernier = liste[i + n - 1];
-        html += `<div class="amis-evt" title="${esc(complet(dernier.createdAt))}">${esc(evenement(dernier))}${
-          n > 1 ? ` <b class="amis-evt-n">×${n}</b>` : ''} · ${esc(heure(dernier.createdAt))}</div>`;
+        if (!morceauxEvenement(dernier).length) {
+          i += n - 1;
+          continue;
+        }
+        html += `<div class="amis-evt" data-genre="${esc(dernier.kind)}" role="note" title="${esc(complet(dernier.createdAt))}"><span class="amis-evt-txt">${evenementHtml(dernier)}${
+          n > 1 ? ` <span class="amis-evt-n">×${n}</span>` : ''}</span><time>${esc(heure(dernier.createdAt))}</time></div>`;
         i += n - 1;
         prec = null;
         continue;
@@ -2954,11 +3097,14 @@
 
   /* ------------------------------------------------------------- sondage */
 
+  /** 20 s page ouverte et visible, 60 s sinon : la pastille suit les demandes meme page fermee. */
   function sonder() {
-    clearInterval(state.timer);
-    state.timer = setInterval(() => {
-      if (state.open && document.visibilityState === 'visible') charger();
-    }, POLL_MS);
+    clearTimeout(state.timer);
+    const d = state.open && document.visibilityState === 'visible' ? POLL_MS : SNAP_LENT_MS;
+    state.timer = setTimeout(async () => {
+      await charger();
+      sonder();
+    }, d);
   }
 
   document.addEventListener('visibilitychange', () => {
@@ -2975,6 +3121,10 @@
 
   // La messagerie sonde aussi page fermee : non lus de la barre laterale et notifications.
   chatTimer = setTimeout(sonderChat, 3000);
+  state.timer = setTimeout(() => {
+    if (state.snap === null) charger();
+    sonder();
+  }, 4000);
 
   /* -------------------------------------------------------------- public */
 
@@ -3005,8 +3155,7 @@
 
   function close() {
     state.open = false;
-    clearInterval(state.timer);
-    state.timer = null;
+    sonder();
     fermerFlottants();
     fermerCarte();
     if (state.root) state.root.hidden = true;

@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.59",
+    "date": "2026-12-16",
+    "items": [
+      "Une pastille sur Amis signale les messages non lus, les demandes et les invitations.",
+      "Les arrivées, départs et changements de nom d’un groupe s’affichent dans la conversation.",
+      "Une notification te prévient d’une demande d’ami, d’une demande acceptée ou d’un ajout à un groupe."
+    ]
+  },
+  {
     "version": "0.1.58",
     "date": "2026-12-11",
     "items": [
