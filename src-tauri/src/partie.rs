@@ -425,6 +425,9 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
     journal::write("jeu", &format!("processus {pid} demarre"));
     *ACTIVITE.lock().unwrap() = Some(json!({ "id": id, "phase": "starting", "since": crate::mojang::now_ms() }));
     envoi("game:event", json!({ "type": "started", "pid": pid }));
+    // Courbes de la page du serveur : processeur et memoire du jeu, plafond de memoire compris.
+    let ram_max = nombre_ou(etat::ram_pour(&ctx(app), &instance).get("max"), 0.0) * 1024f64.powi(3);
+    let arret_mesures = crate::systeme::telemetrie(app, pid, id.clone(), ram_max);
     montrer_presence(Some((instance.clone(), false, maintenant_ms())));
     barre_des_taches(app, 1.0, ProgressBarStatus::Indeterminate);
 
@@ -488,6 +491,7 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
         if let Some(p) = pouls2.lock().unwrap().take() {
             p.abort();
         }
+        arret_mesures.store(true, Ordering::SeqCst);
         *EN_COURS.lock().unwrap() = None;
         *ACTIVITE.lock().unwrap() = None;
         barre_des_taches(&app2, -1.0, ProgressBarStatus::None);

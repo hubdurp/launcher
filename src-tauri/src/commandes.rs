@@ -161,6 +161,10 @@ pub async fn instance_size(app: AppHandle, webview: Webview, id: String) -> R<Va
 
 /* -------------------------------------------------- place sur le disque */
 
+pub fn vider_poids() {
+    POIDS.lock().unwrap().clear();
+}
+
 static POIDS: LazyLock<Mutex<HashMap<String, (u64, Instant)>>> = LazyLock::new(Default::default);
 
 fn taille_dossier(dir: &Path) -> u64 {

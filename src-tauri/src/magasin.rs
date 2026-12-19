@@ -13,7 +13,7 @@ pub static PACK: &str = include_str!("../../config/pack.json");
 pub static NOUVEAUTES: &str = include_str!("../../src/nouveautes.json");
 
 /// Nom du dossier de donnees de la version installee, repris d'Electron (APP_ID).
-const APP_ID: &str = ".launcher-hub-du-rp";
+pub const APP_ID: &str = ".launcher-hub-du-rp";
 
 pub fn appdata() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default()

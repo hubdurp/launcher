@@ -37,6 +37,7 @@ mod maj;
 mod redact;
 mod secret;
 mod social;
+mod systeme;
 mod zone;
 mod state;
 
@@ -391,6 +392,9 @@ pub fn run() {
             social::chat_group_logo,
             social::chat_profile_image,
             social::chat_choose_profile_image,
+            systeme::system_hardware,
+            systeme::data_choose,
+            systeme::data_move,
             commandes::open_game_dir,
             commandes::open_data_dir,
             commandes::open_external,
