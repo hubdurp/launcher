@@ -5,6 +5,7 @@
 //! des commandes declarees ici.
 
 mod commandes;
+mod commandes_jeu;
 mod etat;
 mod fabric;
 mod guide;
@@ -22,6 +23,14 @@ mod packs;
 mod paths;
 mod progress;
 mod rules;
+mod diagnostic;
+mod discord;
+mod journal;
+mod launch;
+mod logs;
+mod partie;
+mod ping;
+mod redact;
 mod secret;
 mod state;
 
@@ -126,6 +135,7 @@ fn window_toggle_full_screen(window: tauri::Window, webview: tauri::Webview) -> 
 #[tauri::command]
 fn window_close(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
     expediteur_sur(&webview)?;
+    journal::write("info", "fermeture demandee par l'interface (croix)");
     app.exit(0);
     Ok(())
 }
@@ -229,6 +239,9 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let fenetre = w.as_ref().window();
     w.on_window_event(move |ev| match ev {
         WindowEvent::Resized(_) => envoyer_etat(&fenetre),
+        // Chaque fermeture laisse une trace : un launcher qui se ferme seul se retrouve ici.
+        WindowEvent::CloseRequested { .. } => journal::write("info", "fermeture de la fenetre demandee"),
+        WindowEvent::Destroyed => journal::write("info", "fenetre detruite"),
         // Glisser-deposer : seuls les chemins vus ici seront acceptes par
         // mods:add et packs:add (equivalent de `cheminsDeposes`). La page recoit
         // de quoi rejouer dragenter, dragover et drop sur l'element vise.
@@ -267,12 +280,23 @@ pub fn run() {
         .register_uri_scheme_protocol(interface::SCHEMA, |ctx, requete| interface::repondre(ctx.app_handle(), &requete))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commandes::app_state,
             commandes::news_list,
             commandes::instances_playing,
             commandes::instance_select,
-            commandes::instance_status,
+            commandes_jeu::instance_status,
+            commandes_jeu::logs_list,
+            commandes_jeu::logs_read,
+            commandes_jeu::logs_share,
+            commandes_jeu::logs_unshare,
+            commandes_jeu::logs_reveal,
+            commandes_jeu::open_logs,
+            commandes_jeu::diagnostic_run,
+            commandes_jeu::diagnostic_copy,
+            commandes_jeu::settings_discord,
+            commandes::game_stop,
             commandes::instance_size,
             commandes::instance_disk,
             commandes::instance_uninstall,
@@ -318,11 +342,18 @@ pub fn run() {
         ])
         .setup(|app| {
             // Limite de vitesse choisie par le joueur, valable des le premier telechargement.
+            journal::open(&paths::root_dir().join("logs"));
+            journal::write("info", &format!("launcher {} (tauri), {}, {} Go", app.package_info().version, rules::os_description(), etat::ram_totale_go().round()));
             let r = etat::reglages(&ctx(app.handle()));
             net::set_speed_limit(magasin::nombre_ou(r.get("speedLimit"), 0.0) * 1024.0 * 1024.0);
             creer_fenetre(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("echec au demarrage du launcher");
+        .build(tauri::generate_context!())
+        .expect("echec au demarrage du launcher")
+        .run(|_app, evenement| match evenement {
+            tauri::RunEvent::ExitRequested { code, .. } => journal::write("info", &format!("sortie demandee, code {code:?}")),
+            tauri::RunEvent::Exit => journal::write("info", "sortie"),
+            _ => {}
+        });
 }

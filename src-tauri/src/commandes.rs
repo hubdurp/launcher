@@ -23,7 +23,7 @@ use tauri_plugin_opener::OpenerExt;
 
 type R<T> = Result<T, String>;
 
-fn ctx(app: &AppHandle) -> Ctx {
+pub fn ctx(app: &AppHandle) -> Ctx {
     Ctx::lire(&app.package_info().version.to_string())
 }
 
@@ -32,7 +32,7 @@ fn ecrire(r: std::io::Result<()>) -> R<()> {
 }
 
 /// Ce que fait le launcher pour un serveur : `install`, puis (phase 2) `starting`, `playing`.
-static ACTIVITE: Mutex<Option<Value>> = Mutex::new(None);
+pub static ACTIVITE: Mutex<Option<Value>> = Mutex::new(None);
 
 fn activite_id() -> Option<String> {
     ACTIVITE.lock().unwrap().as_ref().and_then(|a| a["id"].as_str().map(String::from))
@@ -135,17 +135,6 @@ pub fn instance_select(app: AppHandle, webview: Webview, id: String) -> R<String
     ctx(&app).connue(&id).map_err(|_| "Instance inconnue".to_string())?;
     ecrire(magasin::set("instance", Value::from(id.clone())))?;
     Ok(id)
-}
-
-/// Etat du serveur par Server List Ping : vient avec le lancement (phase 2).
-#[tauri::command]
-pub fn instance_status(app: AppHandle, webview: Webview, id: String) -> R<Value> {
-    expediteur_sur(&webview)?;
-    let i = ctx(&app).instance(&id);
-    if i.as_ref().map(|i| vrai(i["server"].get("host"))) != Some(true) {
-        return Ok(Value::Null);
-    }
-    Err("Pas encore porté : instance:status".into())
 }
 
 /// Poids d'une premiere installation, garde par publication : la page d'un serveur se rouvre souvent.
@@ -267,7 +256,7 @@ pub async fn instance_uninstall(app: AppHandle, webview: Webview, id: String, op
 /* --------------------------------------------------------- installation */
 
 /// Verifications avant de telecharger : mieux vaut prevenir « disque plein ».
-fn preflight() -> R<()> {
+pub fn preflight() -> R<()> {
     let dir = root_dir();
     std::fs::create_dir_all(&dir).map_err(|e| net::texte_io(&e))?;
     if let Some(libre) = espace_libre(&dir) {
@@ -280,7 +269,7 @@ fn preflight() -> R<()> {
 }
 
 #[cfg(windows)]
-fn espace_libre(dir: &Path) -> Option<u64> {
+pub fn espace_libre(dir: &Path) -> Option<u64> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let w: Vec<u16> = dir.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
     let mut libre = 0u64;
@@ -289,12 +278,12 @@ fn espace_libre(dir: &Path) -> Option<u64> {
     (ok != 0).then_some(libre)
 }
 #[cfg(not(windows))]
-fn espace_libre(_: &Path) -> Option<u64> {
+pub fn espace_libre(_: &Path) -> Option<u64> {
     None
 }
 
 /// Avancement sur l'icone de la barre des taches : on peut faire autre chose en attendant.
-fn barre_des_taches(app: &AppHandle, valeur: f64, mode: tauri::window::ProgressBarStatus) {
+pub fn barre_des_taches(app: &AppHandle, valeur: f64, mode: tauri::window::ProgressBarStatus) {
     if let Some(w) = app.get_webview_window(PRINCIPALE) {
         let etat = if valeur < 0.0 {
             tauri::window::ProgressBarState { status: Some(tauri::window::ProgressBarStatus::None), progress: None }
@@ -306,7 +295,7 @@ fn barre_des_taches(app: &AppHandle, valeur: f64, mode: tauri::window::ProgressB
 }
 
 /// Notes de version du modpack entre deux publications (exclue, incluse).
-fn pack_notes(instance: &Value, from: Option<i64>, to: i64) -> Vec<Value> {
+pub fn pack_notes(instance: &Value, from: Option<i64>, to: i64) -> Vec<Value> {
     let Some(from) = from else { return vec![] };
     if to <= from {
         return vec![];
@@ -322,116 +311,42 @@ fn pack_notes(instance: &Value, from: Option<i64>, to: i64) -> Vec<Value> {
 
 #[derive(serde::Deserialize, Default)]
 pub struct OptionsJeu {
-    id: String,
+    pub id: String,
     #[serde(default)]
-    repair: bool,
+    pub repair: bool,
     #[serde(default)]
-    only: bool,
+    pub only: bool,
 }
 
-/// `game:play`. En phase 1 : installation et reparation. Le lancement du jeu
-/// (Java, vigie, journal) vient en phase 2 : il rend un guide explicite.
+/// `game:play` : installation, reparation, ou partie. Deux clics rapproches
+/// lancaient deux installations sur les memes fichiers.
 #[tauri::command]
 pub async fn game_play(app: AppHandle, webview: Webview, opts: OptionsJeu) -> R<Value> {
     expediteur_sur(&webview)?;
-    // Deux clics rapproches lancaient deux installations sur les memes fichiers.
     {
         let mut a = ACTIVITE.lock().unwrap();
-        if a.is_some() {
+        if a.is_some() || crate::partie::EN_COURS.lock().unwrap().is_some() {
             return Ok(json!({ "ok": false, "guide": guide::from_error("BUSY") }));
         }
         *a = Some(json!({ "id": opts.id, "phase": "install", "since": crate::mojang::now_ms() }));
     }
-    let r = jouer(&app, &opts).await;
-    *ACTIVITE.lock().unwrap() = None;
+    let r = crate::partie::jouer(&app, &opts).await;
+    // Tant que le jeu tourne, l'activite reste ; elle se libere a sa sortie.
+    if crate::partie::EN_COURS.lock().unwrap().is_none() {
+        *ACTIVITE.lock().unwrap() = None;
+    }
     Ok(r)
 }
 
-async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
-    let c = ctx(app);
-    let avant = (|| -> R<(install::Cible, Value)> {
-        let r = etat::reglages(&c);
-        let cible = c.resolve(&opts.id, r["concurrency"].as_u64().unwrap_or(10) as usize)?;
-        preflight()?;
-        let instance = c.instance(&opts.id).unwrap_or_default();
-        // Le compte suit l'instance.
-        let Some(stored) = c.stored_for(&instance) else {
-            return Err(if c.mode_de(&instance) == "microsoft" { "NEED_MICROSOFT".into() } else { "NEED_HUB".into() });
-        };
-        // Le renouvellement du jeton Microsoft vient avec les comptes (phase 3) :
-        // l'installation n'en a pas besoin, le lancement si.
-        if let (Some(t), Some(u)) = (stored["type"].as_str(), stored["uuid"].as_str()) {
-            let _ = magasin::set(&format!("lastAccount.{t}"), Value::from(u));
-        }
-        Ok((cible, stored))
-    })();
-    let (cible, compte) = match avant {
-        Ok(x) => x,
-        Err(e) => return json!({ "ok": false, "guide": guide::from_error(&e) }),
-    };
-    let instance = c.instance(&opts.id).unwrap_or_default();
-    let id = opts.id.clone();
-    net::reset_downloads();
-    {
-        let r = etat::reglages(&c);
-        net::set_speed_limit(nombre_ou(r.get("speedLimit"), 0.0) * 1024.0 * 1024.0);
-    }
-
-    let app2 = app.clone();
-    let id2 = id.clone();
-    let suivi = Suivi::new(&STEPS, move |mut p| {
-        let index = p["index"].as_f64().unwrap_or(0.0);
-        let pct = p["percent"].as_f64();
-        let mode = if p["stalled"] == true {
-            tauri::window::ProgressBarStatus::Paused
-        } else if pct.is_none() {
-            tauri::window::ProgressBarStatus::Indeterminate
-        } else {
-            tauri::window::ProgressBarStatus::Normal
-        };
-        barre_des_taches(&app2, (index + pct.unwrap_or(0.0) / 100.0) / (STEPS.len() as f64 + 1.0), mode);
-        p["instance"] = Value::from(id2.clone());
-        let _ = app2.emit_to(PRINCIPALE, "game:progress", p);
-    });
-
-    let build_avant = etat::build_installe(&c, &layout(&id).root, &id).as_i64();
-    let o = install::Options {
-        concurrency: etat::reglages(&c)["concurrency"].as_u64().unwrap_or(10) as usize,
-        repair: opts.repair,
-        compte: compte["type"].as_str().map(String::from),
-        note: Box::new(|_n| {}),
-    };
-    let res = install::install(&cible, &suivi, &o).await;
-    suivi.stop();
-    barre_des_taches(app, -1.0, tauri::window::ProgressBarStatus::None);
-    let installe = match res {
-        Ok(i) => i,
-        Err(e) => {
-            if net::downloads_cancelled() {
-                net::reset_downloads();
-                return json!({ "ok": false, "annule": true });
-            }
-            return json!({ "ok": false, "guide": guide::from_error(&e.message) });
-        }
-    };
-    let _ = magasin::set(&format!("installed.{id}"), Value::Bool(true));
-    // Quoi de neuf : les notes des publications que le joueur vient de recevoir.
-    if let Some(b) = installe.build {
-        let _ = magasin::set(&format!("installedBuild.{id}"), json!(b));
-        let notes = pack_notes(&instance, build_avant, b);
-        if !notes.is_empty() {
-            let _ = app.emit_to(PRINCIPALE, "game:event", json!({ "type": "whatsnew", "name": instance["name"], "build": b, "notes": notes }));
-        }
-    }
-    // Une reparation repare, rien de plus : le joueur relance quand il veut.
-    if opts.repair {
-        return json!({ "ok": true, "repaired": true, "bilan": installe.bilan });
-    }
-    // « Installer » installe : le joueur lance quand il veut.
-    if opts.only {
-        return json!({ "ok": true, "installed": true });
-    }
-    json!({ "ok": false, "guide": { "title": "Pas encore porté : lancement du jeu", "text": "Le jeu est installé.", "action": null } })
+/// Arret force du jeu.
+#[tauri::command]
+pub fn game_stop(webview: Webview) -> R<bool> {
+    expediteur_sur(&webview)?;
+    let g = crate::partie::EN_COURS.lock().unwrap();
+    let Some(r) = g.as_ref() else { return Ok(false) };
+    crate::journal::write("jeu", &format!("arret force du processus {}", r.pid));
+    r.arret.notify_one();
+    Ok(true)
 }
 
 #[tauri::command]
@@ -439,6 +354,7 @@ pub fn install_pause(webview: Webview, v: Option<bool>) -> R<bool> {
     expediteur_sur(&webview)?;
     let v = v.unwrap_or(false);
     net::set_paused(v);
+    crate::journal::write("jeu", if v { "telechargements en pause" } else { "telechargements repris" });
     Ok(v)
 }
 

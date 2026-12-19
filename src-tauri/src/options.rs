@@ -146,3 +146,53 @@ pub fn import_into(source: &Path, target: &Path) -> std::io::Result<usize> {
     std::fs::write(target, format!("{}\n", lines.iter().map(|(n, v)| format!("{n}:{v}")).collect::<Vec<_>>().join("\n")))?;
     Ok(wanted.len())
 }
+
+/// Applique les reglages choisis dans le launcher a `options.txt` (`applyGameSettings`).
+///
+/// `deja` tient les valeurs ecrites au lancement precedent de cette instance :
+/// une cle que le launcher n'a pas changee depuis n'est pas reecrite, sinon une
+/// limite d'images ou une distance reglee en jeu repartait a chaque lancement.
+/// Renvoie les valeurs voulues, a garder pour le prochain appel (`None` si le
+/// fichier n'existe pas encore).
+pub async fn apply_game_settings(file: &Path, r: &serde_json::Value, deja: &serde_json::Value) -> Option<serde_json::Map<String, serde_json::Value>> {
+    use serde_json::Value;
+    let texte = tokio::fs::read_to_string(file).await.ok()?;
+    let mut voulu: Vec<(&str, String)> = vec![];
+    let borne = |v: &Value, min: f64, max: f64| v.as_f64().filter(|x| x.is_finite()).map(|x| crate::magasin::arrondi(x).clamp(min, max) as i64);
+    if let Some(n) = borne(&r["renderDistance"], 2.0, 32.0) {
+        voulu.push(("renderDistance", n.to_string()));
+    }
+    if let Some(n) = borne(&r["simulationDistance"], 5.0, 32.0) {
+        voulu.push(("simulationDistance", n.to_string()));
+    }
+    if let Some(n) = borne(&r["maxFps"], 10.0, 260.0) {
+        voulu.push(("maxFps", n.to_string()));
+    }
+    if let Some(b) = r["fullscreen"].as_bool() {
+        voulu.push(("fullscreen", b.to_string()));
+    }
+    let valeurs: serde_json::Map<String, Value> = voulu.iter().map(|(k, v)| ((*k).to_string(), Value::from(v.clone()))).collect();
+    voulu.retain(|(n, v)| deja.get(*n).and_then(Value::as_str) != Some(v.as_str()));
+    if voulu.is_empty() {
+        return Some(valeurs);
+    }
+    let mut vus: Vec<&str> = vec![];
+    let mut lignes: Vec<(String, String)> = parse(&texte)
+        .into_iter()
+        .map(|(n, v)| match voulu.iter().find(|(k, _)| *k == n) {
+            Some((k, x)) => {
+                vus.push(k);
+                (n, x.clone())
+            }
+            None => (n, v),
+        })
+        .collect();
+    for (n, v) in &voulu {
+        if !vus.contains(n) {
+            lignes.push(((*n).to_string(), v.clone()));
+        }
+    }
+    let sortie = format!("{}\n", lignes.iter().map(|(n, v)| format!("{n}:{v}")).collect::<Vec<_>>().join("\n"));
+    tokio::fs::write(file, sortie).await.ok()?;
+    Some(valeurs)
+}

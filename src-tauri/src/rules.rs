@@ -130,3 +130,8 @@ pub fn flatten_args(args: Option<&Value>, features: &serde_json::Map<String, Val
     }
     out
 }
+
+/// `os.type() + " " + os.release()` de Node, pour l'en-tete des rapports.
+pub fn os_description() -> String {
+    format!("{} {}", if cfg!(windows) { "Windows_NT" } else { std::env::consts::OS }, os_release())
+}

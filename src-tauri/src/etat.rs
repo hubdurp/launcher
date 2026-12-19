@@ -78,6 +78,11 @@ impl Ctx {
         secret::dechiffrer(self.cle.as_ref(), self.store.get("hubToken"))
     }
 
+    /// Dechiffre un secret du magasin d'Electron (lecture seule).
+    pub fn dechiffrer(&self, v: Option<&Value>) -> Option<String> {
+        secret::dechiffrer(self.cle.as_ref(), v)
+    }
+
     pub fn comptes(&self) -> Vec<Value> {
         self.store.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default()
     }
@@ -86,7 +91,7 @@ impl Ctx {
         self.cfg["auth"]["premiumOnly"] != Value::Bool(false)
     }
 
-    fn logged_in(&self) -> bool {
+    pub fn logged_in(&self) -> bool {
         if self.mode_local() {
             self.comptes().iter().any(|a| a["type"] == "offline")
         } else {

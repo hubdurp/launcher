@@ -71,3 +71,43 @@ pub async fn fetch_profile(hub: &str, token: &str) -> Result<Value, Echec> {
     let v = lire(format!("{hub}/api/launcher/me"), token).await?;
     Ok(json!({ "discordId": v["discordId"], "username": v["username"], "avatar": v["avatar"] }))
 }
+
+/* ------------------------------------------------------------- parties */
+
+/// Parties, pour les statistiques des serveurs : debut, signe de vie, fin.
+/// Jamais bloquant : si le HUB ne repond pas, la partie se joue quand meme.
+pub async fn start_session(hub: &str, token: &str, instance_id: &str, info: Value) -> Option<String> {
+    let id = percent_encoding::utf8_percent_encode(instance_id, percent_encoding::NON_ALPHANUMERIC);
+    let res = net::client()
+        .post(format!("{hub}/api/launcher/instances/{id}/sessions"))
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(5))
+        .json(&info)
+        .send()
+        .await
+        .ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    let j: Value = res.json().await.ok()?;
+    j["id"].as_str().filter(|s| !s.is_empty()).map(String::from)
+}
+
+fn session_url(hub: &str, id: &str) -> String {
+    format!("{hub}/api/launcher/sessions/{}", percent_encoding::utf8_percent_encode(id, percent_encoding::NON_ALPHANUMERIC))
+}
+
+pub async fn update_session(hub: &str, token: &str, session: &str, action: &str) {
+    let _ = net::client().patch(session_url(hub, session)).bearer_auth(token).timeout(Duration::from_secs(5)).json(&json!({ "action": action })).send().await;
+}
+
+/// Greffe detectee sur le jeu (voir `launch::Veilleur`), envoyee au HUB pendant
+/// la partie : le serveur de jeu la lit a la connexion du joueur. Rend `false`
+/// si le HUB ne l'a pas prise, pour que l'appelant puisse reessayer.
+pub async fn report_signal(hub: &str, token: &str, session: &str, s: &crate::launch::Signal) -> bool {
+    let corps = json!({ "action": "signal", "signal": { "kind": s.id, "line": s.line, "at": s.at } });
+    match net::client().patch(session_url(hub, session)).bearer_auth(token).timeout(Duration::from_secs(5)).json(&corps).send().await {
+        Ok(r) => r.status().is_success(),
+        Err(_) => false,
+    }
+}

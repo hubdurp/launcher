@@ -71,6 +71,16 @@ pub fn client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .user_agent(format!("HubDuRP-Launcher/{} (hubdurp.fr)", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
+            // HTTP/1.1 seulement, comme le fetch de Node : en HTTP/2 les dix
+            // telechargements partagent UNE connexion par hote. Si elle se fige
+            // (point d'acces mobile, NAT), tout se fige a la fois et chaque
+            // nouvel essai retombe sur la meme connexion morte ; et la
+            // « reconnexion si lent » ne ferait rien, puisqu'aucune nouvelle
+            // connexion n'est ouverte.
+            .http1_only()
+            // Une connexion inactive est jetee avant qu'un NAT ne l'oublie en silence.
+            .pool_idle_timeout(Duration::from_secs(10))
+            .tcp_keepalive(Duration::from_secs(15))
             .build()
             .expect("client HTTP")
     })
