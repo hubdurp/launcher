@@ -25,7 +25,10 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["French"],
-        "installerIcon": "../build/icon.ico"
+        "installerIcon": "../build/icon.ico",
+        "sidebarImage": "../build/installerSidebar.bmp",
+        "headerImage": "../build/installerHeader.bmp",
+        "installerHooks": "../build/hooks.nsh"
       }
     }
   }

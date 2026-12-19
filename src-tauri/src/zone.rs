@@ -111,7 +111,8 @@ const NOM_RUN: &str = "fr.hubdurp.launcher";
 #[cfg(windows)]
 pub fn maj_demarrage(app: &AppHandle) {
     use windows_sys::Win32::System::Registry::*;
-    if cfg!(debug_assertions) {
+    // Essais : un magasin ou un dossier de donnees redirige ne doit jamais toucher a la session du joueur.
+    if cfg!(debug_assertions) || std::env::var_os("LAUNCHER_STORE").is_some() || std::env::var_os("LAUNCHER_DATA_DIR").is_some() {
         return;
     }
     let veut = etat::reglages(&ctx(app)).get("demarrage") == Some(&Value::Bool(true));

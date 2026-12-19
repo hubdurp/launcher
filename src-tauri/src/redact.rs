@@ -18,7 +18,7 @@ static MOTIFS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         (r"(Session ID is token:)[^)\s]+", "${1}[masqué]"),
         // Champs JSON ou cle=valeur : access_token, refreshToken, id_token...
         (r#"(?i)("?(?:access|refresh|id|client)_?token"?\s*[:=]\s*"?)[^"\s,}&]+"#, "${1}[masqué]"),
-        (r"(?i)(Authorization:\s*|Bearer\s+)[A-Za-z0-9_.~+/-]+=*", "${1}[masqué]"),
+        (r"(?i)(Authorization:\s*(?:Bearer\s+)?|Bearer\s+)[A-Za-z0-9_.~+/-]+=*", "${1}[masqué]"),
         // JWT (jetons du hub, de Minecraft) : trois blocs base64url.
         (r"(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", "[jeton masqué]"),
         // Jeton de rafraichissement Microsoft (M.C5xx_BAY.0.U.-...).
@@ -47,8 +47,9 @@ mod tests {
     fn masque_les_jetons() {
         assert_eq!(redact("--accessToken abc123 --xuid 99 --x"), "--accessToken [masqué] --xuid [masqué] --x");
         assert_eq!(redact(r#"{"access_token":"zzz","refreshToken": "yyy"}"#), r#"{"access_token":"[masqué]","refreshToken": "[masqué]"}"#);
-        // Comme redact.js : « Bearer » est pris pour la valeur, la suite reste (Authorization: Bearer x n'est pas masque en entier).
-        assert_eq!(redact("Authorization: Bearer abc.def-ghi=="), "Authorization: [masqué] abc.def-ghi==");
+        // Correctif par rapport a redact.js, ou « Bearer » etait pris pour la valeur et le jeton restait.
+        assert_eq!(redact("Authorization: Bearer abc.def-ghi=="), "Authorization: Bearer [masqué]");
+        assert_eq!(redact("Authorization: abc"), "Authorization: [masqué]");
         assert_eq!(redact("Bearer abc.def-ghi=="), "Bearer [masqué]");
         assert_eq!(redact("x eyJabcdefgh.ijklmnopq.rstuvwxyz y"), "x [jeton masqué] y");
         assert_eq!(redact("M.C507_BAY.0.U.-Crp1234567890abcdef"), "[jeton masqué]");
