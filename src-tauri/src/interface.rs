@@ -31,8 +31,37 @@ pub fn adresse_accueil() -> String {
 /// d'abord le dernier bundle verifie dans `<donnees>/ui/<build>/`, a defaut
 /// celui-ci, exactement l'ordre d'`ensureUI`.
 fn fichier<R: Runtime>(app: &AppHandle<R>, chemin: &str) -> Option<(Vec<u8>, String)> {
+    // Un bundle d'interface verifie remplace entierement l'interface embarquee,
+    // comme `loadFile(indexPath)` sous Electron : jamais un melange des deux.
+    if let Some(dossier) = crate::maj::BUNDLE_UI.lock().unwrap().clone() {
+        let octets = std::fs::read(dossier.join(chemin)).ok()?;
+        let mime = mime_de(chemin);
+        return Some((octets, mime));
+    }
     let asset = app.asset_resolver().get(chemin.to_string())?;
     Some((asset.bytes, asset.mime_type))
+}
+
+fn mime_de(chemin: &str) -> String {
+    match chemin.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" => "text/html",
+        "js" | "mjs" => "text/javascript",
+        "css" => "text/css",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        _ => "application/octet-stream",
+    }
+    .to_string()
 }
 
 /// Chemin de la requete, sans `..` ni separateur Windows : rien hors du bundle.

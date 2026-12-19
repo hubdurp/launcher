@@ -87,6 +87,18 @@ fn game_settings(app: AppHandle, webview: tauri::Webview) -> Result<Value, Strin
 }
 
 #[tauri::command]
+async fn update_check(app: AppHandle, webview: tauri::Webview) -> Result<Value, String> {
+    expediteur_sur(&webview)?;
+    Ok(maj::verifier_demande(&app).await)
+}
+
+#[tauri::command]
+fn update_install(app: AppHandle, webview: tauri::Webview) -> Result<bool, String> {
+    expediteur_sur(&webview)?;
+    maj::installer(&app)
+}
+
+#[tauri::command]
 fn update_get(webview: tauri::Webview) -> Result<Value, String> {
     expediteur_sur(&webview)?;
     Ok(etat::update_get())
@@ -385,6 +397,8 @@ pub fn run() {
             settings_get,
             game_settings,
             update_get,
+            update_check,
+            update_install,
             hub_status,
             whatsnew_seen,
             window_minimize,
@@ -401,18 +415,24 @@ pub fn run() {
             let r = etat::reglages(&ctx(app.handle()));
             net::set_speed_limit(magasin::nombre_ou(r.get("speedLimit"), 0.0) * 1024.0 * 1024.0);
             zone::identifiant_application();
+            // Interface a chaud : le dernier bundle verifie, attendu au plus quelques secondes (4 s de delai reseau).
+            tauri::async_runtime::block_on(maj::assurer_ui(&paths::root_dir(), &magasin::pack()));
             creer_fenetre(app.handle())?;
             zone::maj_zone(app.handle());
             zone::maj_demarrage(app.handle());
             social::battement(app.handle());
             zone::lancer_sonde(app.handle());
+            maj::planifier(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("echec au demarrage du launcher")
-        .run(|_app, evenement| match evenement {
+        .run(|app, evenement| match evenement {
             tauri::RunEvent::ExitRequested { code, .. } => journal::write("info", &format!("sortie demandee, code {code:?}")),
-            tauri::RunEvent::Exit => journal::write("info", "sortie"),
+            tauri::RunEvent::Exit => {
+                journal::write("info", "sortie");
+                maj::a_la_sortie(app);
+            }
             _ => {}
         });
 }

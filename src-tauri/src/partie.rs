@@ -538,6 +538,15 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
         if let Some(w) = app2.get_webview_window(PRINCIPALE) {
             let _ = w.unminimize();
         }
+        // Mise a jour du launcher prete et partie quittee normalement : on l'installe
+        // tout de suite. Apres un plantage, le joueur doit d'abord lire ce qui s'est passe.
+        if r.crash.is_none() && r.code == Some(0) && crate::maj::pret_a_installer(&app2) {
+            journal::write("maj", "installation de la mise a jour a la sortie du jeu");
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            if EN_COURS.lock().unwrap().is_none() && ACTIVITE.lock().unwrap().is_none() {
+                let _ = crate::maj::installer(&app2);
+            }
+        }
     });
 
     json!({ "ok": true, "pid": pid })

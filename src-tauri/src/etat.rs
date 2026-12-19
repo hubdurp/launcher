@@ -481,9 +481,8 @@ pub fn reglages_jeu(ctx: &Ctx) -> Value {
     })
 }
 
-/// Pas de verification des mises a jour avant la phase 5 : etat de repos.
 pub fn update_get() -> Value {
-    json!({ "state": "idle" })
+    crate::maj::etat()
 }
 
 /* ------------------------------------------------- instance resolue */

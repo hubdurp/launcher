@@ -7,6 +7,8 @@ const COMMANDES: &[&str] = &[
     "settings_get",
     "game_settings",
     "update_get",
+    "update_check",
+    "update_install",
     "news_list",
     "instances_playing",
     "game_activity",

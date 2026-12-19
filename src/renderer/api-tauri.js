@@ -25,6 +25,8 @@
     'settings:get': ['settings_get', []],
     'game:settings': ['game_settings', []],
     'update:get': ['update_get', []],
+    'update:check': ['update_check', []],
+    'update:install': ['update_install', []],
     'news:list': ['news_list', []],
     'instances:playing': ['instances_playing', []],
     'game:activity': ['game_activity', []],

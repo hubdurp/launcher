@@ -393,6 +393,7 @@ pub fn settings_set(app: AppHandle, webview: Webview, patch: Option<Map<String, 
             m.insert("zone".into(), Value::Bool(true));
         }
     }))?;
+    crate::maj::replanifier();
     crate::zone::maj_zone(&app);
     crate::zone::maj_demarrage(&app);
     let r = etat::reglages(&ctx(&app));
