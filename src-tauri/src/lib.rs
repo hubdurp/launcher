@@ -33,14 +33,17 @@ mod launch;
 mod logs;
 mod partie;
 mod ping;
+mod maj;
 mod redact;
 mod secret;
+mod social;
+mod zone;
 mod state;
 
 use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// Seule fenetre de l'application. Les commandes n'obeissent qu'a elle.
 pub(crate) const PRINCIPALE: &str = "principale";
@@ -102,7 +105,7 @@ fn whatsnew_seen(webview: tauri::Webview) -> Result<bool, String> {
 #[tauri::command]
 fn hub_status(webview: tauri::Webview) -> Result<Value, String> {
     expediteur_sur(&webview)?;
-    Ok(json!({ "joignable": true, "incident": null }))
+    Ok(zone::etat_hub())
 }
 
 #[tauri::command]
@@ -134,10 +137,14 @@ fn window_toggle_full_screen(window: tauri::Window, webview: tauri::Webview) -> 
     Ok(())
 }
 
-/// Pas encore de zone de notification (phase 4) : la croix quitte, comme Electron sans zone.
+/// Zone de notification active : la croix range le launcher, Quitter est dans le menu de l'icone.
 #[tauri::command]
 fn window_close(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
     expediteur_sur(&webview)?;
+    if zone::croix_range(&app) {
+        journal::write("info", "fermeture demandee par l'interface (croix) : rangee dans la zone");
+        return Ok(());
+    }
     journal::write("info", "fermeture demandee par l'interface (croix)");
     app.exit(0);
     Ok(())
@@ -201,7 +208,7 @@ fn barre_claire() -> bool {
     true
 }
 
-fn icone() -> Option<Image<'static>> {
+pub(crate) fn icone() -> Option<Image<'static>> {
     Image::from_bytes(if barre_claire() { ICONE_CLAIRE } else { ICONE_SOMBRE }).ok()
 }
 
@@ -220,7 +227,8 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // le navigateur avec `open:external` (phase 1).
         .on_navigation(|u| u.origin().ascii_serialization() == interface::ORIGINE)
         .on_page_load(|w, charge| {
-            if charge.event() == PageLoadEvent::Finished {
+            // Demarre avec Windows : reste dans la zone de notification, sans fenetre.
+            if charge.event() == PageLoadEvent::Finished && !zone::demarre_cache(w.app_handle()) {
                 let _ = w.show();
             }
         });
@@ -337,6 +345,40 @@ pub fn run() {
             commandes::packs_sources,
             commandes::packs_source_list,
             commandes::packs_import,
+            social::friends_snapshot,
+            social::friends_search,
+            social::friends_suggestions,
+            social::friends_request,
+            social::friends_respond,
+            social::friends_cancel,
+            social::friends_remove,
+            social::friends_presence,
+            social::friends_chat_poll,
+            social::friends_chat_open,
+            social::friends_chat_history,
+            social::friends_chat_send,
+            social::friends_group_create,
+            social::friends_group_rename,
+            social::friends_group_invite,
+            social::friends_group_leave,
+            social::chat_poll,
+            social::chat_history,
+            social::chat_post,
+            social::chat_images,
+            social::chat_edit,
+            social::chat_delete,
+            social::chat_react,
+            social::chat_typing,
+            social::chat_forward,
+            social::chat_player,
+            social::chat_link,
+            social::chat_my_game,
+            social::chat_screenshots,
+            social::chat_group_respond,
+            social::chat_group_look,
+            social::chat_group_logo,
+            social::chat_profile_image,
+            social::chat_choose_profile_image,
             commandes::open_game_dir,
             commandes::open_data_dir,
             commandes::open_external,
@@ -358,7 +400,12 @@ pub fn run() {
             journal::write("info", &format!("launcher {} (tauri), {}, {} Go", app.package_info().version, rules::os_description(), etat::ram_totale_go().round()));
             let r = etat::reglages(&ctx(app.handle()));
             net::set_speed_limit(magasin::nombre_ou(r.get("speedLimit"), 0.0) * 1024.0 * 1024.0);
+            zone::identifiant_application();
             creer_fenetre(app.handle())?;
+            zone::maj_zone(app.handle());
+            zone::maj_demarrage(app.handle());
+            social::battement(app.handle());
+            zone::lancer_sonde(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -2092,6 +2092,15 @@ body.vue-actus .rail { display: flex; }
 .nav[aria-current="true"] { background: rgb(var(--fg-rgb) / .09); color: var(--text); }
 .nav[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 3px; background: var(--acc); }
 .nav .tab-dot { margin-left: auto; vertical-align: 0; }
+/* Pastille de l'entree Amis : messages en rouge, demandes en ambre, groupe rejoint en point. */
+.nav .ping {
+  display: inline-grid; place-items: center; margin-left: auto; min-width: 17px; height: 17px; padding: 0 5px;
+  border-radius: 9px; background: #e5484d; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1;
+}
+.nav .ping[hidden] { display: none; }
+.nav .ping[data-genre="demande"] { background: var(--warn); color: #2a1d04; }
+.nav .ping[data-genre="groupe"] { min-width: 8px; width: 8px; height: 8px; padding: 0; background: var(--acc); box-shadow: 0 0 0 3px rgb(var(--fg-rgb) / .08); }
+.nav .ping.et-demande { box-shadow: 0 0 0 2px var(--warn); }
 .rail-title { margin: 14px 0 6px 9px; font-size: 10px; letter-spacing: .12em; color: var(--dim); }
 .rail-list { gap: 2px; margin: 0; padding: 0; }
 .tile { gap: 9px; padding: 5px 6px; border-radius: 8px; }

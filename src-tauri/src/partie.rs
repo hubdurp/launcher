@@ -304,7 +304,9 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
                 return json!({ "ok": false, "annule": true });
             }
             journal::write("erreur", &format!("lancement de {id} : {}", e.message));
-            return json!({ "ok": false, "guide": guide::from_error(&e.message) });
+            let conseil = guide::from_error(&e.message);
+            crate::zone::notifier(app, &format!("{} : préparation interrompue", instance["name"].as_str().unwrap_or(&id)), conseil["title"].as_str().unwrap_or(""), None);
+            return json!({ "ok": false, "guide": conseil });
         }
     };
     total("");
@@ -321,11 +323,15 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
     // dans la foulee surprenait, et masquait le resultat de la verification.
     if opts.repair {
         journal::write("jeu", &format!("reparation de {id} terminee"));
+        let remplaces = installe.bilan["remplaces"].as_f64().unwrap_or(0.0);
+        let corps = if remplaces > 0.0 { format!("{remplaces} fichier{} remplacé{}.", if remplaces > 1.0 { "s" } else { "" }, if remplaces > 1.0 { "s" } else { "" }) } else { "Tout était en ordre.".into() };
+        crate::zone::notifier(app, &format!("{} : fichiers vérifiés", instance["name"].as_str().unwrap_or(&id)), &corps, Some(json!({ "instance": id })));
         return json!({ "ok": true, "repaired": true, "bilan": installe.bilan });
     }
     // « Installer » installe : le joueur lance quand il veut, comme apres une reparation.
     if opts.only {
         journal::write("jeu", &format!("installation de {id} terminee"));
+        crate::zone::notifier(app, &format!("{} est installé", instance["name"].as_str().unwrap_or(&id)), "Tout est prêt : il ne reste qu\u{2019}à cliquer sur Jouer.", Some(json!({ "instance": id })));
         return json!({ "ok": true, "installed": true });
     }
     let _ = magasin::set(&format!("lastPlayed.{id}"), json!(crate::mojang::now_ms()));

@@ -393,7 +393,8 @@ pub fn settings_set(app: AppHandle, webview: Webview, patch: Option<Map<String, 
             m.insert("zone".into(), Value::Bool(true));
         }
     }))?;
-    // Zone de notification et demarrage avec Windows : phase 4.
+    crate::zone::maj_zone(&app);
+    crate::zone::maj_demarrage(&app);
     let r = etat::reglages(&ctx(&app));
     net::set_speed_limit(nombre_ou(r.get("speedLimit"), 0.0) * 1024.0 * 1024.0);
     Ok(r)

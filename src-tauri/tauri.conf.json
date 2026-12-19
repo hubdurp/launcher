@@ -3,7 +3,7 @@
   "productName": "Launcher - Hub du RP",
   "mainBinaryName": "Launcher du HUB",
   "version": "../package.json",
-  "identifier": "fr.hubdurp.lanceur",
+  "identifier": "fr.hubdurp.launcher",
   "build": {
     "frontendDist": "../src/renderer"
   },

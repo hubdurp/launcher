@@ -291,7 +291,14 @@
 .amis-jour { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; color: var(--a-dim); font-size: 11px; }
 .amis-jour::before, .amis-jour::after { content: ''; flex: 1; height: 1px; background: var(--a-line); }
 
-.amis-evt { align-self: center; margin: 4px 0; color: var(--a-dim); font-size: 11px; text-align: center; }
+.amis-evt {
+  align-self: center; display: inline-flex; align-items: baseline; gap: 8px; max-width: 86%; margin: 6px 0;
+  padding: 3px 11px; border: 1px solid var(--a-line); border-radius: 999px; background: rgba(255, 255, 255, .025);
+  color: var(--a-dim); font-size: 11.5px; text-align: center;
+}
+.amis-evt b { color: var(--a-muted); font-weight: 600; }
+.amis-evt time { flex: 0 0 auto; color: var(--a-dim); font-size: 10px; opacity: .8; }
+.amis-evt[data-genre="leave"] { border-style: dashed; }
 
 /* Un bloc = les messages rapproches d'un auteur ; chaque message est une ligne pleine largeur. */
 .amis-bloc { display: flex; flex-direction: column; margin-top: 6px; }
@@ -468,6 +475,14 @@
 
 /* Evenements repetes, regroupes. */
 .amis-evt-n { color: var(--a-muted); font-weight: 700; }
+
+/* Pastilles : rouge pour les non lus, ambre pour ce qui attend une reponse, point pour un groupe rejoint. */
+.amis-badge[data-genre="messages"] { background: #e5484d; color: #fff; }
+.amis-badge[data-genre="demande"] { background: var(--warn, #e0a32e); color: #2a1d04; }
+.amis-point {
+  display: inline-block; flex: 0 0 auto; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%;
+  background: var(--a-acc); box-shadow: 0 0 0 3px rgba(255, 255, 255, .07); vertical-align: 1px;
+}
 
 .amis-reacs { display: flex; flex-wrap: wrap; gap: 3px; }
 .amis-reac {
@@ -730,6 +745,9 @@ img.amis-logo { object-fit: cover; }
 
 /* Corrections de confort : onglets sur une ligne, champs de creation entiers */
 .amis-onglet { white-space: nowrap; padding: 0 6px; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Largeur selon le contenu : la pastille d'un onglet ne doit pas finir en points de suspension. */
+.amis-onglet { flex: 1 1 auto; }
+.amis-onglet .amis-badge, .amis-onglet .amis-point { margin-left: 3px; }
 .amis-fiche > .amis-champ, .amis-fiche > .amis-liste, .amis-fiche > .amis-fiche-pied { width: auto; box-sizing: border-box; }
 
 /* Membres d'un groupe : boutons qui ouvrent la carte de profil. */

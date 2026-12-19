@@ -81,12 +81,54 @@
     'logs:reveal': ['logs_reveal', ['id', 'key']],
     'diagnostic:run': ['diagnostic_run', []],
     'diagnostic:copy': ['diagnostic_copy', ['text']],
+    'friends:snapshot': ['friends_snapshot', []],
+    'friends:search': ['friends_search', ['q']],
+    'friends:suggestions': ['friends_suggestions', []],
+    'friends:request': ['friends_request', ['userId']],
+    'friends:respond': ['friends_respond', ['id', 'action']],
+    'friends:cancel': ['friends_cancel', ['id']],
+    'friends:remove': ['friends_remove', ['userId']],
+    'friends:presence': ['friends_presence', ['change']],
+    'friends:chatPoll': ['friends_chat_poll', ['opts']],
+    'friends:chatOpen': ['friends_chat_open', ['friendId']],
+    'friends:chatHistory': ['friends_chat_history', ['id', 'before']],
+    'friends:chatSend': ['friends_chat_send', ['id', 'text']],
+    'friends:groupCreate': ['friends_group_create', ['name', 'members']],
+    'friends:groupRename': ['friends_group_rename', ['id', 'name']],
+    'friends:groupInvite': ['friends_group_invite', ['id', 'userId']],
+    'friends:groupLeave': ['friends_group_leave', ['id']],
+    'chat:poll': ['chat_poll', ['opts']],
+    'chat:history': ['chat_history', ['id', 'before']],
+    'chat:post': ['chat_post', ['id', 'payload']],
+    'chat:images': ['chat_images', ['id', 'items', 'payload']],
+    'chat:edit': ['chat_edit', ['id', 'messageId', 'text']],
+    'chat:delete': ['chat_delete', ['id', 'messageId']],
+    'chat:react': ['chat_react', ['id', 'messageId', 'emoji', 'on']],
+    'chat:typing': ['chat_typing', ['id']],
+    'chat:forward': ['chat_forward', ['toId', 'fromId', 'messageId', 'text']],
+    'chat:player': ['chat_player', ['userId']],
+    'chat:link': ['chat_link', ['url']],
+    'chat:myGame': ['chat_my_game', []],
+    'chat:screenshots': ['chat_screenshots', ['wanted', 'limit']],
+    'chat:groupRespond': ['chat_group_respond', ['id', 'action']],
+    'chat:groupLook': ['chat_group_look', ['id', 'look']],
+    'chat:groupLogo': ['chat_group_logo', ['id', 'data']],
+    'chat:profileImage': ['chat_profile_image', ['kind', 'dataUrl']],
+    'chat:chooseProfileImage': ['chat_choose_profile_image', ['kind']],
     'window:minimize': ['window_minimize', []],
     'window:toggleMaximize': ['window_toggle_maximize', []],
     'window:toggleFullScreen': ['window_toggle_full_screen', []],
     'window:close': ['window_close', []],
     'window:show': ['window_show', ['vue']],
   };
+
+  /** Octets (Uint8Array) vers base64 : un tableau d'octets imbrique ne passe pas tel quel dans le JSON de l'IPC. */
+  function enBase64(octets) {
+    const u = octets instanceof Uint8Array ? octets : new Uint8Array(octets);
+    let s = '';
+    for (let k = 0; k < u.length; k += 0x8000) s += String.fromCharCode.apply(null, u.subarray(k, k + 0x8000));
+    return btoa(s);
+  }
 
   function appeler(canal, ...valeurs) {
     const porte = PORTES[canal];
@@ -106,6 +148,15 @@
     const id = T.invoke('plugin:event|listen', { event: evenement, target: { kind: 'Any' }, handler });
     return () => { id.then((eventId) => T.invoke('plugin:event|unlisten', { event: evenement, eventId })).catch(() => {}); };
   }
+
+  // Alertes decidees cote Rust (installation finie, preparation interrompue) :
+  // la page les dessine, comme sous Electron, et un clic ramene le launcher devant.
+  ecouter('notif:native', ({ title, body, vue }) => {
+    try {
+      const n = new Notification(title, { body, silent: false });
+      n.onclick = () => { envoyer('window:show', vue || null); };
+    } catch { /* notifications refusees par le systeme */ }
+  });
 
   const i = (canal) => (...v) => appeler(canal, ...v);
 
@@ -217,7 +268,7 @@
     chatSync: (opts) => appeler('chat:poll', opts || {}),
     chatOlder: i('chat:history'),
     chatPost: (id, payload) => appeler('chat:post', id, payload || {}),
-    chatImages: (id, items, payload) => appeler('chat:images', id, items, payload || {}),
+    chatImages: (id, items, payload) => appeler('chat:images', id, (items || []).map((it) => (it && it.data ? { ...it, data: enBase64(it.data) } : it)), payload || {}),
     chatEdit: i('chat:edit'),
     chatDelete: i('chat:delete'),
     chatReact: i('chat:react'),
@@ -229,7 +280,7 @@
     chatScreenshots: (instance, limit) => appeler('chat:screenshots', instance || null, limit || null),
     groupRespond: i('chat:groupRespond'),
     groupLook: (id, look) => appeler('chat:groupLook', id, look || {}),
-    groupLogo: i('chat:groupLogo'),
+    groupLogo: (id, data) => appeler('chat:groupLogo', id, data ? enBase64(data) : null),
     profileImage: (kind, dataUrl) => appeler('chat:profileImage', kind, dataUrl ?? null),
     chooseProfileImage: i('chat:chooseProfileImage'),
     close: () => envoyer('window:close'),
