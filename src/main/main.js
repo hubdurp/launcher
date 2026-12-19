@@ -941,6 +941,8 @@ MCowBQYDK2VwAyEAMl5mLLfLCd0nI/78iNVGqgXSK79u27QWJgJgrBfo+PQ=
 -----END PUBLIC KEY-----`;
 const FLUX_MAJ = 'https://hubdurp.fr/dl/launcher';
 let majVerifiee = false;
+// Installateur telecharge et verifie : la version suivante n'est plus un launcher Electron.
+let majFichier = null;
 async function verifierInstallateur(info) {
   const fichier = info?.downloadedFile;
   const nom = info?.files?.[0]?.url;
@@ -953,6 +955,20 @@ async function verifierInstallateur(info) {
   const message = Buffer.from(`hubrp-maj:${info.version}:${empreinte.digest('base64')}`);
   const cle = require('node:crypto').createPublicKey(CLE_MAJ);
   if (!require('node:crypto').verify(null, message, cle, signature)) throw new Error('signature invalide');
+}
+
+/**
+ * Version pont : l'installateur publie est celui de la nouvelle base (NSIS). Il
+ * s'installe en silence par-dessus (/UPDATE) et relance le launcher (/R) ; les
+ * arguments d'electron-updater (--updated, --force-run) ne lui disent rien.
+ */
+function installerEtQuitter() {
+  quitter = true;
+  if (!majFichier) { autoUpdater.quitAndInstall(true, true); return; }
+  const p = require('node:child_process').spawn(majFichier, ['/S', '/UPDATE', '/R'], { detached: true, stdio: 'ignore' });
+  p.unref();
+  journal.write('maj', 'installateur lance, fermeture du launcher');
+  setTimeout(() => app.quit(), 300);
 }
 
 function setupUpdates() {
@@ -989,6 +1005,7 @@ function setupUpdates() {
       return;
     }
     majVerifiee = true;
+    majFichier = info.downloadedFile;
     autoUpdater.autoInstallOnAppQuit = store.get('autoUpdate', true) !== false;
     journal.write('maj', `version ${info.version} verifiee`);
     setUpdate({ state: 'ready', version: info.version, notes: releaseNotes(info).length ? releaseNotes(info) : updateState.notes || [] });
@@ -1297,7 +1314,7 @@ ipcMain.handle('update:install', () => {
   // orphelin de son launcher : on attend qu'il soit ferme.
   if (running) throw new Error('Fermez le jeu avant de redémarrer le launcher');
   // Installation silencieuse puis relance : le joueur ne voit qu'un redemarrage.
-  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  setImmediate(installerEtQuitter);
   return true;
 });
 
@@ -2109,7 +2126,7 @@ async function playInstance(opts) {
     // tout de suite. Apres un plantage, le joueur doit d'abord lire ce qui s'est passe.
     if (!result.crash && result.code === 0 && updateState.state === 'ready' && majVerifiee && reglages().autoUpdate) {
       journal.write('maj', `installation de ${updateState.version} a la sortie du jeu`);
-      setTimeout(() => { if (!running && !activity) { quitter = true; autoUpdater.quitAndInstall(true, true); } }, 4000);
+      setTimeout(() => { if (!running && !activity) { installerEtQuitter(); } }, 4000);
     }
   });
 

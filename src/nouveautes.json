@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.2.0",
+    "date": "2026-12-19",
+    "items": [
+      "Le launcher change de base technique. Tes serveurs, tes réglages et tes mondes restent en place.",
+      "La mise à jour s'installe toute seule et rouvre le launcher."
+    ]
+  },
+  {
     "version": "0.1.59",
     "date": "2026-12-16",
     "items": [
