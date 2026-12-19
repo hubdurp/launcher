@@ -29,6 +29,11 @@ pub fn cle() -> Option<[u8; 32]> {
 pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<String> {
     use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
     let stocke = stocke?.as_object()?;
+    // Ecrit par ce launcher : DPAPI direct, sans la cle de Chromium.
+    if let Some(d) = stocke.get("dpapi") {
+        let blob = STANDARD.decode(d.as_str()?).ok()?;
+        return String::from_utf8(dpapi::dechiffrer(&blob)?).ok();
+    }
     if stocke.contains_key("plain") {
         return None;
     }
@@ -43,10 +48,35 @@ pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<Stri
     String::from_utf8(clair).ok()
 }
 
+/// Chiffre un jeton pour le store de ce launcher : DPAPI, lie au compte Windows
+/// du joueur (meme protection que `safeStorage`). Rien n'est ecrit en clair :
+/// sans DPAPI, le jeton ne survit pas a la session et le joueur se reconnecte.
+pub fn chiffrer(valeur: &str) -> Option<Value> {
+    if valeur.is_empty() {
+        return None;
+    }
+    Some(serde_json::json!({ "dpapi": STANDARD.encode(dpapi::chiffrer(valeur.as_bytes())?) }))
+}
+
 #[cfg(windows)]
 mod dpapi {
     use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB};
+
+    pub fn chiffrer(donnees: &[u8]) -> Option<Vec<u8>> {
+        let entree = CRYPT_INTEGER_BLOB { cbData: u32::try_from(donnees.len()).ok()?, pbData: donnees.as_ptr().cast_mut() };
+        let mut sortie = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        // SAFETY : memes garanties que `dechiffrer` ci-dessous.
+        unsafe {
+            let ok = CryptProtectData(&entree, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, &mut sortie);
+            if ok == 0 || sortie.pbData.is_null() {
+                return None;
+            }
+            let v = std::slice::from_raw_parts(sortie.pbData, sortie.cbData as usize).to_vec();
+            LocalFree(sortie.pbData.cast());
+            Some(v)
+        }
+    }
 
     pub fn dechiffrer(donnees: &[u8]) -> Option<Vec<u8>> {
         let entree = CRYPT_INTEGER_BLOB { cbData: u32::try_from(donnees.len()).ok()?, pbData: donnees.as_ptr().cast_mut() };
@@ -67,7 +97,22 @@ mod dpapi {
 
 #[cfg(not(windows))]
 mod dpapi {
+    pub fn chiffrer(_: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+
     pub fn dechiffrer(_: &[u8]) -> Option<Vec<u8>> {
         None
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn dpapi_aller_retour() {
+        let c = super::chiffrer("jeton-secret").unwrap();
+        assert!(!c.to_string().contains("jeton-secret"));
+        assert_eq!(super::dechiffrer(None, Some(&c)).as_deref(), Some("jeton-secret"));
+        assert_eq!(super::chiffrer(""), None);
     }
 }

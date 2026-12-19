@@ -111,3 +111,9 @@ pub async fn report_signal(hub: &str, token: &str, session: &str, s: &crate::lau
         Err(_) => false,
     }
 }
+
+/// Deconnexion : le jeton cesse de fonctionner cote HUB. Un echec n'empeche rien.
+pub async fn revoke(hub: &str, token: Option<&str>) {
+    let Some(token) = token else { return };
+    let _ = net::client().delete(format!("{hub}/api/launcher/token")).bearer_auth(token).timeout(Duration::from_secs(5)).send().await;
+}

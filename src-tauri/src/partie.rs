@@ -152,35 +152,6 @@ async fn custom_mods(id: &str, i: &install::Installe) -> Vec<std::path::PathBuf>
 
 /* ----------------------------------------------------------------- compte */
 
-/// `ready(stored)` sans le renouvellement : le jeton Minecraft d'un compte
-/// Microsoft vit 24 h. Tant qu'il tient plus de dix minutes, on le sert tel
-/// quel. Au-dela, le renouvellement fait tourner le jeton de rafraichissement
-/// que la version Electron lit aussi : il vient avec les comptes (phase 3),
-/// pour ne rien ecrire de ce qu'Electron doit retrouver intact.
-fn pret(c: &Ctx, stored: &Value) -> Result<Compte, String> {
-    let kind = stored["type"].as_str().unwrap_or("");
-    if kind == "mojang" {
-        return Err("Pas encore porté : compte de jeu du HUB (authlib)".into());
-    }
-    if kind == "msa" {
-        let bientot = stored["expiresAt"].as_f64().is_none_or(|e| e == 0.0 || e - maintenant_ms() < 10.0 * 60.0 * 1000.0);
-        if bientot {
-            return Err("Pas encore porté : renouvellement du jeton Microsoft (comptes, phase 3)".into());
-        }
-    }
-    let Some(jeton) = c.dechiffrer(stored.get("secret")) else {
-        return Err("Session Microsoft expirée : reconnectez ce compte".into());
-    };
-    Ok(Compte {
-        username: stored["username"].as_str().unwrap_or("").to_string(),
-        uuid: stored["uuid"].as_str().unwrap_or("").to_string(),
-        access_token: jeton,
-        xuid: stored["xuid"].as_str().map(String::from),
-        client_id: None,
-        kind: kind.to_string(),
-    })
-}
-
 /* --------------------------------------------------------------- la partie */
 
 #[derive(Default)]
@@ -198,19 +169,20 @@ struct Fenetre {
 
 pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
     let c = ctx(app);
-    let avant = (|| -> Result<(install::Cible, Compte, Value), String> {
+    let avant = async {
         let r = etat::reglages(&c);
         let cible = c.resolve(&opts.id, r["concurrency"].as_u64().unwrap_or(10) as usize)?;
         preflight()?;
         let instance = c.instance(&opts.id).unwrap_or_default();
         // Le compte suit l'instance.
         let Some(stored) = c.stored_for(&instance) else {
-            return Err(if c.mode_de(&instance) == "microsoft" { "NEED_MICROSOFT".into() } else { "NEED_HUB".into() });
+            return Err(if c.mode_de(&instance) == "microsoft" { "NEED_MICROSOFT".to_string() } else { "NEED_HUB".to_string() });
         };
-        let joueur = pret(&c, &stored)?;
+        let joueur = crate::comptes::ready(&c, &stored).await?;
         let _ = magasin::set(&format!("lastAccount.{}", joueur.kind), Value::from(joueur.uuid.clone()));
-        Ok((cible, joueur, instance))
-    })();
+        Ok::<_, String>((cible, joueur, instance))
+    }
+    .await;
     let (cible, joueur, instance) = match avant {
         Ok(x) => x,
         Err(e) => {

@@ -50,7 +50,7 @@ fn pas_en_jeu(c: &Ctx, id: &str) -> R<()> {
 /* ------------------------------------------------------ etat et HUB */
 
 /// `syncInstances` : rend d'ou vient la liste (`hub`, `cache`, `none`, `local`).
-async fn sync_instances(c: &Ctx) -> &'static str {
+pub async fn sync_instances(c: &Ctx) -> &'static str {
     if c.mode_local() {
         return "local";
     }

@@ -4,7 +4,9 @@
 //! `api-tauri.js` expose le meme `window.launcher` que `preload.js`, au-dessus
 //! des commandes declarees ici.
 
+mod auth;
 mod commandes;
+mod comptes;
 mod commandes_jeu;
 mod etat;
 mod fabric;
@@ -20,6 +22,7 @@ mod net;
 mod options;
 mod pack;
 mod packs;
+mod pair;
 mod paths;
 mod progress;
 mod rules;
@@ -297,6 +300,15 @@ pub fn run() {
             commandes_jeu::diagnostic_copy,
             commandes_jeu::settings_discord,
             commandes::game_stop,
+            comptes::auth_hub,
+            comptes::auth_cancel_pairing,
+            comptes::auth_microsoft,
+            comptes::auth_cancel_microsoft,
+            comptes::accounts_select,
+            comptes::accounts_remove,
+            comptes::auth_logout,
+            comptes::auth_login,
+            comptes::auth_register,
             commandes::instance_size,
             commandes::instance_disk,
             commandes::instance_uninstall,

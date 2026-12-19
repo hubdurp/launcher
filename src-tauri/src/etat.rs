@@ -103,7 +103,7 @@ impl Ctx {
         self.store.str("activeAccount")
     }
 
-    fn comptes_de_jeu(&self) -> Vec<Value> {
+    pub fn comptes_de_jeu(&self) -> Vec<Value> {
         let premium = self.premium_only();
         self.comptes()
             .into_iter()
