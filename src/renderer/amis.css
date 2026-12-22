@@ -436,7 +436,7 @@
 .amis-outils > button:not(:disabled):hover, .amis-outils > button[aria-expanded="true"] { background: var(--a-hover); color: var(--a-text); }
 .amis-outils > button:focus-visible { outline: 2px solid var(--a-acc); outline-offset: -2px; }
 .amis-outils > button:disabled { opacity: .35; cursor: default; }
-.amis-outils-reac { font-size: 15px !important; }
+.amis-outils-reac { font-size: 15px; }
 .amis-outils-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--a-line-2); }
 .amis-picto { width: 17px; height: 17px; display: block; flex: 0 0 auto; }
 
@@ -573,8 +573,8 @@
   width: 18px;
   height: 18px;
   border-radius: 8px;
-  background: rgba(0, 0, 0, .65) !important;
-  color: #fff !important;
+  background: rgba(0, 0, 0, .65);
+  color: #fff;
   font-size: 10px;
 }
 
@@ -830,15 +830,15 @@ button.amis-membre:focus-visible { outline: 2px solid var(--a-acc); outline-offs
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50% !important;
-  background: rgba(0, 0, 0, .55) !important;
-  color: #f2f4f8 !important;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .55);
+  color: #f2f4f8;
 }
-.amis-pc-btn:not(:disabled):hover { background: rgba(0, 0, 0, .75) !important; }
+.amis-pc-btn:not(:disabled):hover { background: rgba(0, 0, 0, .75); }
 .amis-pc-btn:focus-visible { outline: 2px solid var(--a-acc); outline-offset: 1px; }
 .amis-pc-btn:disabled { opacity: .7; cursor: default; }
-.amis-pc-btn.amis-pc-texte { width: auto; padding: 0 10px; border-radius: 16px !important; }
-.amis-pc-btn.amis-danger { color: #fff !important; background: var(--off, #e05c5c) !important; }
+.amis-pc-btn.amis-pc-texte { width: auto; padding: 0 10px; border-radius: 16px; }
+.amis-pc-btn.amis-danger { color: #fff; background: var(--off, #e05c5c); }
 .amis-pc-menu { top: calc(100% + 4px); width: 180px; }
 .amis-pc-menu .amis-picto { width: 15px; height: 15px; color: var(--a-muted); }
 .amis-pc-av { margin: -36px 0 0 14px; }
