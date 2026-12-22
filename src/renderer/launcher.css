@@ -1,0 +1,15 @@
+/*
+ * Point d'entree des styles. Les feuilles s'empilent en couches (@layer) : une
+ * couche l'emporte sur les precedentes quelle que soit la precision des
+ * selecteurs, ce qui dispense des !important. hub.css, hors couche, a le dernier mot.
+ *
+ *   base  style.css  structure et composants d'origine
+ *   amis  amis.css   page Amis et messagerie
+ *   to    to.css     grammaire commune des pages
+ *   -     hub.css    direction visuelle : couleurs du HUB, hierarchie, mouvement
+ */
+@layer base, amis, to;
+@import url("style.css") layer(base);
+@import url("amis.css") layer(amis);
+@import url("to.css") layer(to);
+@import url("hub.css");

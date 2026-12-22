@@ -5,9 +5,7 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'none'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://hubdurp.fr https://*.hubdurp.fr https://cdn.discordapp.com https://media.discordapp.net https://crafthead.net https://cdn.modrinth.com; base-uri 'none'; form-action 'none'" />
   <title>Launcher - Hub du RP</title>
-  <link rel="stylesheet" href="style.css" />
-  <link rel="stylesheet" href="amis.css" />
-  <link rel="stylesheet" href="to.css" />
+  <link rel="stylesheet" href="launcher.css" />
 </head>
 <body>
   <!-- Fond de l'instance, sous toute l'interface -->
@@ -17,12 +15,15 @@
 
   <!-- Barre du haut, qui sert aussi de barre de titre : on deplace la fenetre par elle. -->
   <header class="topbar">
-    <div class="tb-brand"><img src="img/hubrp-epure.svg" alt="" width="22" height="22" /><b>HUB DU RP</b><small>Launcher</small></div>
+    <div class="tb-brand"><img src="img/hubrp-epure.svg" alt="" width="22" height="22" /><b>HUB du RP</b></div>
     <button class="tb-search" id="btnSearch" title="Recherche rapide (Ctrl K)" hidden>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
       <span>Recherche rapide</span><kbd>Ctrl K</kbd>
     </button>
     <div class="tb-right">
+      <button class="tb-icon" id="btnDrawer" title="Activité" aria-label="Activité" aria-expanded="false" aria-controls="drawer" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+      </button>
       <button class="tb-icon" id="btnBell" title="Notifications" aria-label="Notifications" aria-expanded="false" hidden>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
         <i class="bell-dot" id="bellDot" hidden></i>
@@ -57,30 +58,32 @@
   <!-- Connexion -->
   <section id="viewLogin" class="login" hidden>
     <div class="login-card">
-      <img class="login-logo" src="img/hubrp-epure.svg" alt="" width="56" height="56" />
-      <h1>Le launcher du HUB</h1>
+      <img class="login-logo" src="img/hubrp-epure.svg" alt="" width="72" height="72" />
+      <h1>Le HUB du RP</h1>
+      <p class="login-accroche">Tous les serveurs de la communauté au même endroit</p>
 
       <div id="hubLogin" hidden>
-        <p class="lead">Connecte-toi avec ton compte Discord.</p>
-        <button id="btnDiscord" class="discord">Se connecter avec Discord</button>
+        <button id="btnDiscord" class="discord"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 3a19.7 19.7 0 0 0-4.9 1.4C.5 9 .2 13.6.1 18a19.9 19.9 0 0 0 6 3l1.3-2a13 13 0 0 1-2-.9l.4-.3a14.2 14.2 0 0 0 12.1 0l.4.3a13 13 0 0 1-2 .9l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.4-13.6zM8 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg><span>Se connecter avec Discord</span></button>
 
-        <div id="pairingWait" hidden>
-          <p class="lead">Termine la connexion dans ton navigateur.</p>
+        <div id="pairingWait" role="status" hidden>
+          <p class="attente"><i class="rond" aria-hidden="true"></i>Termine la connexion dans ton navigateur</p>
           <div id="pairingCode" class="code-box" hidden>
             <span id="codeValue"></span>
             <small id="codeUrl"></small>
           </div>
-          <button id="btnUseCode" class="linklike">Utiliser un code à la place</button>
-          <button id="btnCancelPairing" class="linklike">Annuler</button>
+          <div class="login-suite">
+            <button id="btnUseCode" class="dc-btn">Utiliser un code</button>
+            <button id="btnCancelPairing" class="dc-btn ghost">Annuler</button>
+          </div>
         </div>
       </div>
 
       <form id="formLogin" hidden>
-        <input id="email" type="email" placeholder="Adresse email" autocomplete="username" required />
-        <input id="password" type="password" placeholder="Mot de passe" autocomplete="current-password" required />
+        <input id="email" type="email" placeholder="Adresse email" aria-label="Adresse email" autocomplete="username" required />
+        <input id="password" type="password" placeholder="Mot de passe" aria-label="Mot de passe" autocomplete="current-password" required />
         <button type="submit" class="primary">Se connecter</button>
       </form>
-      <p class="error" id="loginError" hidden></p>
+      <p class="error" id="loginError" role="alert" hidden></p>
       <p class="hint" id="loginHint" hidden></p>
     </div>
   </section>
@@ -90,10 +93,9 @@
 
     <!-- Barre latérale : les pages, puis les serveurs avec les joueurs connectés -->
     <nav class="rail" aria-label="Navigation">
-      <p class="rail-title">Menu</p>
       <div class="nav-list">
-        <button class="nav" id="tabServers"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg><span>Découverte</span></button>
         <button class="nav" id="railHome"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Bibliothèque</span></button>
+        <button class="nav" id="tabServers"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg><span>Découverte</span></button>
         <button class="nav" id="tabFriends"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 9M22 21a7 7 0 0 0-4-6.3"/></svg><span>Amis</span></button>
         <button class="nav" id="tabAccount"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="10" r="3.2"/><path d="M6.2 18.7a7 7 0 0 1 11.6 0"/></svg><span>Compte</span></button>
         <button class="nav" id="tabNews"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h13v16H6a2 2 0 0 1-2-2zM17 8h3v10a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h3"/></svg><span>Actualités</span><span class="tab-dot" id="newsDot" hidden></span></button>
@@ -105,11 +107,10 @@
           <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </button>
         <ul id="favList" class="rail-list fav-list"></ul>
-        <p class="rail-title" id="recentTitle">Lancement rapide</p>
+        <p class="rail-title" id="recentTitle">Tes serveurs</p>
         <ul id="instanceList" class="rail-list"></ul>
         <button class="rail-empty" id="railEmpty" hidden>Ouvrir la Découverte</button>
       </div>
-      <p class="rail-title">Communauté</p>
       <ul id="socialList" class="socials" aria-label="Liens du HUB"></ul>
     </nav>
 
@@ -118,28 +119,31 @@
       <div class="incident" id="incident" role="status" hidden></div>
       <!-- Accueil du HUB : présentation du launcher et raccourcis vers les serveurs -->
       <section class="home" id="home" hidden>
+        <div class="home-now" id="homeNow" hidden></div>
+
         <header class="page-head">
           <div>
-            <h1 class="page-title">Bibliothèque <span class="page-count" id="homeCount"></span></h1>
+            <h1 class="page-title"><span id="homeTitle">Bibliothèque</span> <span class="page-count" id="homeCount"></span></h1>
             <p class="home-hello" id="homeHello"></p>
           </div>
-          <div class="lib-tools">
-            <label class="search-field"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="libSearch" placeholder="Filtrer la bibliothèque" autocomplete="off" spellcheck="false" /></label>
-            <div class="seg" id="libFiltre" role="group" aria-label="Filtre">
-              <button data-f="tout" aria-pressed="true">Tout</button>
-              <button data-f="favoris" aria-pressed="false">Favoris <span id="libFavCount"></span></button>
-              <button data-f="installes" aria-pressed="false">Installés</button>
-              <button data-f="non" aria-pressed="false">Non installés</button>
-            </div>
+          <div class="lib-tools" id="libTools">
+            <label class="search-field"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="libSearch" type="search" placeholder="Chercher" aria-label="Chercher dans la bibliothèque" autocomplete="off" spellcheck="false" /></label>
+            <select class="sel" id="libFiltre" aria-label="Filtre">
+              <option value="tout">Tous</option>
+              <option value="favoris">Favoris</option>
+              <option value="installes">Installés</option>
+              <option value="non">Non installés</option>
+            </select>
             <select class="sel" id="libSort" aria-label="Tri">
-              <option value="recent">Tri : récents</option>
-              <option value="hub">Tri : ordre du HUB</option>
-              <option value="name">Tri : A à Z</option>
+              <option value="hub">Ordre du HUB</option>
+              <option value="recent">Joués récemment</option>
+              <option value="name">De A à Z</option>
             </select>
             <div class="seg icons" id="libVue" role="group" aria-label="Affichage">
-              <button data-v="grille" aria-pressed="true" title="Grille"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
-              <button data-v="liste" aria-pressed="false" title="Liste"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+              <button data-v="grille" aria-pressed="true" title="Grille" aria-label="Grille"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+              <button data-v="liste" aria-pressed="false" title="Liste" aria-label="Liste"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
             </div>
+            <button class="tb-icon" id="libRefresh" title="Actualiser" aria-label="Actualiser"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></svg></button>
           </div>
           <div class="home-tools" id="homeToolsSlot" hidden></div>
           <p class="home-lead" id="homeLead" hidden></p>
@@ -149,8 +153,6 @@
           </div>
         </header>
 
-        <div class="home-now" id="homeNow" hidden></div>
-        <div class="lib-status" id="libStatus" hidden></div>
 
         <section class="home-block">
           <div class="home-head">
@@ -178,6 +180,11 @@
             <p id="homeEmptyText"></p>
             <button id="btnHomeEmpty" class="home-btn" hidden></button>
           </div>
+        </section>
+
+        <section class="home-actus" id="homeActus" aria-labelledby="homeActusTitre" hidden>
+          <header class="section-tete"><h2 class="section-title" id="homeActusTitre">Actualités</h2><button class="lien" id="homeActusTout">Tout voir</button></header>
+          <div class="ha-liste" id="homeActusListe"></div>
         </section>
 
       </section>
@@ -248,25 +255,19 @@
         <div class="progress" id="progressBox" hidden>
           <div class="progress-head">
             <strong id="progressLabel"></strong>
-            <span id="progressPct"></span>
+            <span class="progress-acts" id="progressActs" hidden>
+              <button class="dc-btn" id="progressPause">Pause</button>
+              <button class="dc-btn ghost" id="progressCancel">Annuler</button>
+            </span>
+            <b id="progressPct"></b>
           </div>
           <div class="steps" id="progressSteps" role="progressbar" aria-labelledby="progressLabel" aria-valuemin="0" aria-valuemax="100"></div>
-          <small id="progressDetail" aria-live="polite"></small>
+          <small id="progressDetail"></small>
         </div>
 
         <p class="busy-note" id="busyNote" hidden></p>
 
-        <!-- Erreur traduite : ce qui s'est passé, et le bouton qui aide -->
       </header>
-
-      <!-- Onglets de la page d'un serveur -->
-      <nav class="server-tabs" id="serverTabs" aria-label="Pages du serveur" hidden>
-        <button data-stab="apercu" aria-current="true">Aperçu et notes de version</button>
-        <button data-stab="mods"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/></svg>Édition et mods</button>
-        <button data-stab="packs"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 1 0 0 20c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a6 6 0 0 0 6-6c0-4.4-4.5-8.2-10-8.2z"/></svg>Shaders et packs</button>
-        <button data-stab="perf"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Performances</button>
-        <button data-stab="jeu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Paramètres du jeu</button>
-      </nav>
 
       <!-- Le jeu s'est arrêté ou n'a pas pu démarrer : ce qui s'est passé, et de quoi s'en sortir -->
       <div class="guide" id="guide" role="alert" hidden>
@@ -276,14 +277,24 @@
           <p id="guideText"></p>
           <div class="guide-actions">
             <button id="btnGuideAction" class="dc-btn primary" hidden></button>
-            <button id="btnGuideRepair" class="dc-btn">Vérifier et réparer</button>
-            <button id="btnGuideLogs" class="dc-btn">Ouvrir le journal</button>
-            <button id="btnGuideShare" class="dc-btn">Partager le journal</button>
+            <button id="btnGuideRepair" class="dc-btn ghost">Vérifier et réparer</button>
+            <button id="btnGuideLogs" class="dc-btn ghost">Ouvrir le journal</button>
+            <button id="btnGuideShare" class="dc-btn ghost">Partager le journal</button>
             <button id="btnGuideDetails" class="dc-btn ghost" hidden>Voir les détails techniques</button>
           </div>
         </div>
-        <button class="guide-close" id="btnGuideClose">Fermer</button>
+        <button class="tb-icon guide-close" id="btnGuideClose" title="Fermer" aria-label="Fermer"><svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
       </div>
+      <pre class="crash" id="crash" tabindex="0" aria-label="Détails techniques" hidden></pre>
+
+      <!-- Onglets de la page d'un serveur -->
+      <nav class="server-tabs" id="serverTabs" aria-label="Pages du serveur" hidden>
+        <button data-stab="apercu" aria-current="true">Aperçu</button>
+        <button data-stab="mods"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/></svg>Mods</button>
+        <button data-stab="packs"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 1 0 0 20c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a6 6 0 0 0 6-6c0-4.4-4.5-8.2-10-8.2z"/></svg>Shaders et packs</button>
+        <button data-stab="perf"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Performances</button>
+        <button data-stab="jeu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Réglages</button>
+      </nav>
 
       <div class="server-pane" id="serverPane" hidden></div>
 
@@ -303,7 +314,7 @@
               <button data-f="nouveaux" aria-pressed="false">Pas encore ajoutés</button>
               <button data-f="biblio" aria-pressed="false">Dans ta bibliothèque</button>
             </div>
-            <label class="search-field"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="discoverSearch" placeholder="Rechercher un serveur" autocomplete="off" spellcheck="false" /></label>
+            <label class="search-field"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="discoverSearch" type="search" aria-label="Chercher un serveur" placeholder="Rechercher un serveur" autocomplete="off" spellcheck="false" /></label>
           </div>
         </header>
         <div class="discover-hero" id="discoverHero"></div>
@@ -337,23 +348,24 @@
         </div>
       </section>
 
-      <pre class="crash" id="crash" hidden></pre>
-
       <!-- Paramètres : une vue à part entière, à la place de la scène -->
       <section class="settings" id="settings" hidden>
         <header class="settings-head">
-          <h1 class="settings-title">Paramètres du launcher</h1>
+          <h1 class="settings-title">Paramètres</h1>
           <button class="pill-btn" id="btnCloseSettings" title="Fermer (Échap)" aria-label="Fermer">&#10005;</button>
         </header>
 
         <div class="settings-body">
           <nav class="settings-nav" aria-label="Sections">
-            <button data-tab="launcher"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Général</span></button>
+            <p class="nav-groupe">Toi</p>
             <button data-tab="comptes"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Comptes</span></button>
             <button data-tab="apparence"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.9 1.4-1.9-.4-1.2.4-2.1 1.6-2.1H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg><span>Apparence</span></button>
             <button data-tab="notifs"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span>Notifications</span></button>
+            <p class="nav-groupe">Launcher</p>
+            <button data-tab="launcher"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Général</span></button>
             <button data-tab="majs"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></svg><span>Mises à jour</span></button>
             <button data-tab="dl"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Téléchargements</span></button>
+            <p class="nav-groupe">Jeu et PC</p>
             <button data-tab="jeu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M7 7v10M11 7v10M15 7v10"/></svg><span>Jeu</span></button>
             <button data-tab="materiel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><span>Matériel</span></button>
             <button data-tab="diagnostic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span>Diagnostic</span></button>
@@ -397,7 +409,7 @@
                   <span>Mémoire allouée</span>
                   <output id="ramValue"></output>
                 </label>
-                <input id="ram" type="range" min="2" max="16" step="1" />
+                <input id="ram" aria-label="Mémoire allouée" type="range" min="2" max="16" step="1" />
                 <p class="settings-hint" id="ramHint"></p>
               </div>
 
@@ -505,11 +517,6 @@
       <span class="sb-left" id="sbLeft"></span>
       <span class="sb-right">
         <span class="sb-note" id="sbVersion"></span>
-        <button class="sb-btn" id="btnDrawer" aria-expanded="false" aria-controls="drawer">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
-          <span>Activité</span>
-          <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
-        </button>
       </span>
     </footer>
 
@@ -519,7 +526,7 @@
         <div><strong>Activité</strong><small id="drawerSub"></small></div>
         <button class="win-btn" id="drawerClose" aria-label="Fermer"><svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.2"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
       </header>
-      <nav class="drawer-tabs" id="drawerTabs">
+      <nav class="drawer-tabs" id="drawerTabs" aria-label="Activité">
         <button data-t="apercu" aria-current="true">Aperçu</button>
         <button data-t="fichiers" aria-current="false">Fichiers</button>
         <button data-t="journal" aria-current="false">Journal d’activité</button>
@@ -535,10 +542,10 @@
     <div class="palette" role="dialog" aria-modal="true" aria-label="Recherche rapide">
       <div class="palette-in">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-        <input id="paletteInput" placeholder="Serveur, action, réglage" autocomplete="off" spellcheck="false" />
+        <input id="paletteInput" aria-label="Recherche rapide" role="combobox" aria-expanded="true" aria-controls="paletteList" placeholder="Serveur, action, réglage" autocomplete="off" spellcheck="false" />
         <kbd>Échap</kbd>
       </div>
-      <div class="palette-res" id="paletteList" role="listbox"></div>
+      <div class="palette-res" id="paletteList" role="listbox" aria-label="Résultats"></div>
       <div class="palette-foot"><span>↑↓ Choisir · Entrée Ouvrir</span><span>Ctrl K</span></div>
     </div>
   </div>
@@ -659,6 +666,9 @@
   <!-- Accueil guidé : premier lancement, puis visite des zones de l'écran -->
   <div class="onb-layer" id="onb" hidden></div>
   <div class="tour" id="tour" hidden><div class="tour-hole" id="tourHole"></div><div class="tour-tip" id="tourTip" role="dialog" aria-live="polite"></div></div>
+
+  <!-- Changements d'état lus par les lecteurs d'écran : installation, partie, fin -->
+  <div class="hors-vue" id="annonce" role="status"></div>
 
   <script src="theme.js"></script>
   <script src="amis.js"></script>
