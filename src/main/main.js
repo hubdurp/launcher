@@ -731,7 +731,11 @@ async function createWindow() {
 
 // Meme identifiant que les raccourcis crees par l'installateur : Windows
 // regroupe ainsi la fenetre avec le raccourci epingle, sous la bonne icone.
-if (process.platform === 'win32') app.setAppUserModelId('fr.hubdurp.launcher');
+// Un lancement de developpement (electron.exe nu) prend un autre identifiant :
+// sinon Windows rattache le raccourci epingle a electron.exe, nom et icone compris.
+if (process.platform === 'win32') {
+  app.setAppUserModelId(app.isPackaged ? 'fr.hubdurp.launcher' : 'fr.hubdurp.launcher.dev');
+}
 
 /*
  * Permissions web : l'interface n'a besoin que des notifications (et de l'ecriture
