@@ -13,10 +13,12 @@
 
 ; Tutoiement, comme dans le launcher. Les textes d'origine de NSIS vouvoient ; une
 ; definition deja posee l'emporte sur la leur. Ceux de Tauri sont dans French.nsh.
+; Titre court : celui d'origine tient sur trois lignes et la derniere est coupee.
+!define MUI_TEXT_WELCOME_INFO_TITLE "Installer $(^NameDA)"
 !define MUI_TEXT_WELCOME_INFO_TEXT "Tu vas installer $(^NameDA) sur ton ordinateur.$\r$\n$\r$\nClique sur Suivant pour continuer."
 !define MUI_TEXT_DIRECTORY_TITLE "Dossier d'installation"
 !define MUI_TEXT_DIRECTORY_SUBTITLE "Choisis le dossier où installer $(^NameDA)."
-!define MUI_DIRECTORYPAGE_TEXT_TOP "$(^NameDA) sera installé dans le dossier ci-dessous. Clique sur Parcourir pour en choisir un autre, puis sur Installer."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(^NameDA) sera installé dans le dossier ci-dessous. Clique sur Parcourir pour en choisir un autre, puis sur Suivant pour installer."
 !define MUI_TEXT_INSTALLING_SUBTITLE "$(^NameDA) s'installe."
 !define MUI_TEXT_FINISH_INFO_TEXT "$(^NameDA) est installé.$\r$\n$\r$\nClique sur Fermer pour terminer."
 !define MUI_TEXT_FINISH_INFO_REBOOT "Redémarre ton ordinateur pour terminer l'installation de $(^NameDA). Redémarrer maintenant ?"
