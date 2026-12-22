@@ -92,7 +92,7 @@ async fn servir(mut flux: tokio::net::TcpStream, hub: &str, etat: &str) -> Optio
             match claim_code(hub, c).await {
                 Ok(t) => hub_token = Some(t),
                 Err(_) => {
-                    repondre(&mut flux, "400 Bad Request", &page("Connexion refusée", "Vous pouvez fermer cette page et réessayer depuis le launcher.")).await;
+                    repondre(&mut flux, "400 Bad Request", &page("Connexion refusée", "Tu peux fermer cette page et réessayer depuis le launcher.")).await;
                     return None;
                 }
             }
@@ -102,10 +102,10 @@ async fn servir(mut flux: tokio::net::TcpStream, hub: &str, etat: &str) -> Optio
     // cette adresse : sans lui, n'importe qui pourrait nous glisser un jeton.
     let valide = hub_token.as_deref().is_some_and(|t| !t.is_empty()) && retour.as_deref().is_some_and(|r| meme_etat(r, etat));
     if !valide {
-        repondre(&mut flux, "400 Bad Request", &page("Requête invalide", "Vous pouvez fermer cette page et réessayer depuis le launcher.")).await;
+        repondre(&mut flux, "400 Bad Request", &page("Requête invalide", "Tu peux fermer cette page et réessayer depuis le launcher.")).await;
         return None;
     }
-    repondre(&mut flux, "200 OK", &page("Launcher connecté", "Vous pouvez fermer cette page et retourner sur le launcher.")).await;
+    repondre(&mut flux, "200 OK", &page("Launcher connecté", "Tu peux fermer cette page et retourner sur le launcher.")).await;
     hub_token
 }
 
@@ -208,7 +208,7 @@ pub async fn start_code(hub: &str, client_token: &str, version: &str, platform: 
             };
             match poll["status"].as_str() {
                 Some("ok") => break Ok(Jetons { hub_token: poll["hubToken"].as_str().unwrap_or("").to_string() }),
-                Some("no_username") => break Err("Choisissez un pseudo sur le site, puis réessayez".into()),
+                Some("no_username") => break Err("Choisis un pseudo sur le site, puis réessaie".into()),
                 Some("expired") => break Err("Le code a expiré".into()),
                 Some("used") => break Err("Ce code a déjà servi".into()),
                 Some("unknown") => break Err("Demande introuvable".into()),

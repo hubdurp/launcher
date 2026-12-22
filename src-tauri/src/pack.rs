@@ -34,11 +34,11 @@ pub async fn fetch_manifest(base: &str, dest: &Path, headers: &[(String, String)
         .map_err(|e| Erreur::new(net::texte_reqwest(&e)))?;
     let st = res.status().as_u16();
     if st == 401 {
-        return Err(Erreur::new("Session du HUB expirée : reconnectez votre compte Discord"));
+        return Err(Erreur::new("Session du HUB expirée : reconnecte ton compte Discord"));
     }
     // Le hub repond « introuvable » a qui n'a pas acces, pour ne rien devoiler.
     if st == 404 {
-        return Err(Erreur::new("Instance inaccessible : votre accès a peut-être été retiré"));
+        return Err(Erreur::new("Instance inaccessible : ton accès a peut-être été retiré"));
     }
     if !res.status().is_success() {
         return Err(Erreur::new(format!("Manifeste du pack indisponible (HTTP {st})")));

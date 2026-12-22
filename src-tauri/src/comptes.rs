@@ -143,7 +143,7 @@ pub async fn ready(c: &Ctx, stored: &Value) -> R<Compte> {
     let client_id = c.cfg["auth"]["clientId"].as_str().unwrap_or("");
     let Some(refresh) = c.dechiffrer(stored.get("refresh")).filter(|r| !r.is_empty()).filter(|_| !client_id.is_empty()) else {
         journal::write("comptes", &format!("jeton de renouvellement illisible pour {} : reconnexion necessaire", courant.username));
-        return Err("Session Microsoft expirée : reconnectez ce compte".into());
+        return Err("Session Microsoft expirée : reconnecte ce compte".into());
     };
     let frais = auth::refresh_microsoft(client_id, &refresh).await?;
     enregistrer(&frais)?;
@@ -189,7 +189,7 @@ pub async fn auth_hub(app: AppHandle, webview: Webview, options: Option<Value>) 
     *APPAIRAGE.lock().unwrap() = None;
     let jetons = res?;
     if jetons.hub_token.is_empty() {
-        return Err("Le HUB n’a pas renvoyé de session : réessayez".into());
+        return Err("Le HUB n’a pas renvoyé de session : réessaie".into());
     }
     // Un seul jeton d'API par launcher : le precedent est revoque.
     let precedent = c.hub_token();

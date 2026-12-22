@@ -388,7 +388,7 @@ pub fn installer(app: &AppHandle) -> R<bool> {
     // Le jeu tourne dans un processus a part, mais le redemarrage le laisserait
     // orphelin de son launcher : on attend qu'il soit ferme.
     if crate::partie::EN_COURS.lock().unwrap().is_some() {
-        return Err("Fermez le jeu avant de redémarrer le launcher".into());
+        return Err("Ferme le jeu avant de redémarrer le launcher".into());
     }
     // Fichier retire entre-temps (antivirus, menage) : quitter fermerait le launcher sans le rouvrir.
     if !FICHIER_PRET.lock().unwrap().as_ref().is_some_and(|f| f.exists()) {

@@ -13,7 +13,8 @@ fn g(title: &str, text: &str, action: Option<&str>) -> Value {
 pub fn from_error(msg: &str) -> Value {
     static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(E[A-Z]{3,})\b").unwrap());
     static PAS_DE_REPONSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)ne repond pas|sans reponse").unwrap());
-    static EXPIRE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Session .*expir|reconnectez").unwrap());
+    // Les deux formes : nos messages tutoient, ceux du HUB peuvent encore vouvoyer.
+    static EXPIRE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Session .*expir|reconnectez?\b").unwrap());
     static INACCESSIBLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Instance inaccessible").unwrap());
     static RESEAU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)fetch failed|network|socket|timeout|aborted|HTTP 5\d\d").unwrap());
     static CORROMPU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)hash .*invalide|Echec du telechargement").unwrap());
@@ -222,6 +223,10 @@ mod tests {
     #[test]
     fn erreurs() {
         assert_eq!(from_error("EPERM: operation not permitted")["title"], "Un fichier est bloqué");
+        for m in ["Session Microsoft expirée : reconnecte ce compte", "Compte refusé : reconnecte ton compte Discord", "reconnectez ce compte"] {
+            assert_eq!(from_error(m)["title"], "Session expirée", "{m}");
+        }
+        assert_eq!(from_error("Instance inaccessible : ton accès a peut-être été retiré")["title"], "Accès retiré");
         assert_eq!(from_error("DISK_FULL:0.8 Go")["title"], "Disque presque plein");
     }
 }

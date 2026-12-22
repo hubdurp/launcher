@@ -105,7 +105,7 @@ fn date_http(s: &str) -> Option<i64> {
 
 /// Le hub, avec le jeton du launcher : dit aussi si la session est encore reconnue.
 async fn hub(hub_url: &str, token: Option<&str>) -> Vec<Value> {
-    let Some(token) = token else { return vec![item("Comptes", "Session du HUB", "ko", "aucune : reconnectez votre compte Discord")] };
+    let Some(token) = token else { return vec![item("Comptes", "Session du HUB", "ko", "aucune : reconnecte ton compte Discord")] };
     let s = Sonde { entetes: vec![("Authorization", format!("Bearer {token}"))], head: false, sans_redirection: false };
     match probe(&format!("{hub_url}/api/launcher/instances"), &s).await {
         Err(e) => vec![item("Réseau", "Site du HUB", "ko", pourquoi(&e))],
@@ -114,7 +114,7 @@ async fn hub(hub_url: &str, token: Option<&str>) -> Vec<Value> {
             let date = res.headers().get("date").and_then(|d| d.to_str().ok()).and_then(date_http);
             let code = res.status().as_u16();
             if code == 401 {
-                out.push(item("Comptes", "Session du HUB", "ko", "refusée : reconnectez votre compte Discord"));
+                out.push(item("Comptes", "Session du HUB", "ko", "refusée : reconnecte ton compte Discord"));
             } else if res.status().is_success() {
                 let n = res.json::<Value>().await.ok().and_then(|j| j["instances"].as_array().map(|a| a.len())).unwrap_or(0);
                 out.push(item("Comptes", "Session du HUB", "ok", format!("{n} serveur{} ouvert{}", if n > 1 { "s" } else { "" }, if n > 1 { "s" } else { "" })));
@@ -128,7 +128,7 @@ async fn hub(hub_url: &str, token: Option<&str>) -> Vec<Value> {
                 let maintenant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
                 let ecart = ((maintenant - serveur).abs() as f64 / 1000.0).round() as i64;
                 out.push(if ecart > 300 {
-                    item("Système", "Heure du PC", "ko", format!("décalée de {} min : activez la mise à l'heure automatique de Windows", (ecart as f64 / 60.0).round() as i64))
+                    item("Système", "Heure du PC", "ko", format!("décalée de {} min : active la mise à l'heure automatique de Windows", (ecart as f64 / 60.0).round() as i64))
                 } else {
                     item("Système", "Heure du PC", "ok", "à l’heure")
                 });

@@ -93,7 +93,7 @@ pub struct Acces {
     pub token: String,
 }
 
-const HUB_MUET: &str = "Le HUB ne répond pas : vérifiez votre connexion";
+const HUB_MUET: &str = "Le HUB ne répond pas : vérifie ta connexion";
 
 /// Publie le journal sur le HUB, au nom du joueur connecte, et rend l'adresse
 /// de sa page. Le HUB le garde trente jours ; le joueur peut le retirer avant.
@@ -116,7 +116,7 @@ pub async fn share(f: &Path, a: &Acces, kind: &str, instance: &str, launcher_ver
     let statut = res.status();
     let json: Option<Value> = res.json().await.ok();
     if statut.as_u16() == 401 {
-        return Err("Votre session a expiré : reconnectez-vous pour partager un journal".into());
+        return Err("Ta session a expiré : reconnecte-toi pour partager un journal".into());
     }
     // Seule une page du HUB s'ouvre dans le navigateur, quoi que dise la reponse.
     let base = format!("{}/journal/", a.hub_url.trim_end_matches('/'));

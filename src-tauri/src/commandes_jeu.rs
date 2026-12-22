@@ -40,7 +40,7 @@ pub async fn logs_read(app: AppHandle, webview: Webview, id: String, key: String
 fn acces(c: &Ctx) -> R<logs::Acces> {
     match c.hub_token().filter(|_| !c.mode_local()) {
         Some(token) => Ok(logs::Acces { hub_url: c.cfg["auth"]["hubUrl"].as_str().unwrap_or("").to_string(), token }),
-        None => Err("Connectez-vous au HUB pour partager un journal".into()),
+        None => Err("Connecte-toi au HUB pour partager un journal".into()),
     }
 }
 
@@ -99,12 +99,12 @@ pub async fn diagnostic_run(app: AppHandle, webview: Webview) -> R<Value> {
     if !c.mode_local() {
         comptes.push(match c.store.get("hubProfile").filter(|p| vrai(Some(p))) {
             Some(p) => item("Profil du HUB", "ok", p["username"].as_str().unwrap_or("").to_string()),
-            None => item("Profil du HUB", "ko", "aucun : reconnectez-vous avec Discord".into()),
+            None => item("Profil du HUB", "ko", "aucun : reconnecte-toi avec Discord".into()),
         });
     }
     let msa = c.comptes().into_iter().find(|a| a["type"] == "msa");
     if msa.is_none() && !c.mode_local() {
-        comptes.push(item("Compte Minecraft", "ko", "aucun : ajoutez votre compte Microsoft".into()));
+        comptes.push(item("Compte Minecraft", "ko", "aucun : ajoute ton compte Microsoft".into()));
     }
     if let Some(m) = &msa {
         // Le jeton Minecraft vit 24 h et se renouvelle seul ; une echeance tres

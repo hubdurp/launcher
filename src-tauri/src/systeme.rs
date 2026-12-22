@@ -176,10 +176,10 @@ pub async fn data_move(app: AppHandle, webview: Webview, cible: Option<String>) 
     let choisi = DOSSIER_CHOISI.lock().unwrap().clone();
     let identique = choisi.as_ref().is_some_and(|c| std::path::absolute(&cible).ok().as_deref() == std::path::absolute(c).ok().as_deref());
     if !defaut && !identique {
-        return Ok(json!({ "ok": false, "erreur": "Choisissez le dossier avec le bouton Parcourir" }));
+        return Ok(json!({ "ok": false, "erreur": "Choisis le dossier avec le bouton Parcourir" }));
     }
     if partie::EN_COURS.lock().unwrap().is_some() || ACTIVITE.lock().unwrap().is_some() {
-        return Ok(json!({ "ok": false, "erreur": "Fermez le jeu et attendez la fin des téléchargements" }));
+        return Ok(json!({ "ok": false, "erreur": "Ferme le jeu et attends la fin des téléchargements" }));
     }
     // Un choix ne sert qu'une fois.
     if !defaut {
@@ -199,7 +199,7 @@ pub async fn data_move(app: AppHandle, webview: Webview, cible: Option<String>) 
         return Ok(json!({ "ok": true, "dir": vers.to_string_lossy() }));
     }
     if dedans(&actuel, &vers) || dedans(&vers, &actuel) {
-        return Ok(json!({ "ok": false, "erreur": "Choisissez un dossier hors du dossier actuel" }));
+        return Ok(json!({ "ok": false, "erreur": "Choisis un dossier hors du dossier actuel" }));
     }
     if vers.exists() && !dossier_vide_ou_absent(&vers) {
         return Ok(json!({ "ok": false, "erreur": "Ce dossier n’est pas vide" }));

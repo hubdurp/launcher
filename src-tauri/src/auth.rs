@@ -37,7 +37,7 @@ pub struct CompteMs {
 fn xerr(code: u64) -> Option<&'static str> {
     Some(match code {
         2148916227 => "Ce compte est banni du Xbox Live.",
-        2148916233 => "Ce compte Microsoft n'a pas encore de profil Xbox : ouvrez une fois minecraft.net ou xbox.com pour le creer.",
+        2148916233 => "Ce compte Microsoft n'a pas encore de profil Xbox : ouvre une fois minecraft.net ou xbox.com pour le créer.",
         2148916235 => "Le Xbox Live n'est pas disponible dans le pays de ce compte.",
         2148916236 | 2148916237 => "Ce compte doit verifier son age sur la page Xbox.",
         2148916238 => "Ce compte est un compte enfant : un adulte doit l'ajouter a une famille Microsoft.",
@@ -55,15 +55,15 @@ fn explain_azure(data: &Value) -> String {
         return "L'application Microsoft (auth.clientId) est introuvable : identifiant errone.".into();
     }
     if B.is_match(&texte) {
-        return "L'application Microsoft refuse ce type de connexion : activez « Autoriser les flux de clients publics » dans Azure.".into();
+        return "L'application Microsoft refuse ce type de connexion : active « Autoriser les flux de clients publics » dans Azure.".into();
     }
     if C.is_match(&texte) {
         return "L'application Microsoft n'accepte pas les comptes personnels : type de compte a corriger dans Azure.".into();
     }
     match data["error"].as_str() {
-        Some("expired_token") => "Le code a expire, recommencez.".into(),
+        Some("expired_token") => "Le code a expiré, recommence.".into(),
         Some("authorization_declined") => "Connexion refusee sur la page Microsoft.".into(),
-        Some("invalid_grant") => "Session Microsoft expiree : reconnectez ce compte.".into(),
+        Some("invalid_grant") => "Session Microsoft expirée : reconnecte ce compte.".into(),
         _ => {
             let reste = data["error_description"].as_str().filter(|s| !s.is_empty()).or(data["error"].as_str().filter(|s| !s.is_empty())).unwrap_or("erreur inconnue");
             format!("Microsoft : {reste}")
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn messages() {
         assert_eq!(avec_tirets("0123456789abcdef0123456789abcdef"), "01234567-89ab-cdef-0123-456789abcdef");
-        assert!(explain_azure(&json!({ "error": "invalid_grant" })).contains("Session Microsoft expiree"));
+        assert!(explain_azure(&json!({ "error": "invalid_grant" })).contains("Session Microsoft expirée"));
         assert!(explain_azure(&json!({ "error_description": "AADSTS700016: x" })).contains("introuvable"));
         assert_eq!(explain_azure(&json!({ "error": "x", "error_description": "boom" })), "Microsoft : boom");
         assert!(xerr(2148916233).is_some() && xerr(1).is_none());

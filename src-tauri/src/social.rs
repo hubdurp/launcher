@@ -37,7 +37,7 @@ struct Acces {
 fn acces(c: &Ctx) -> R<Acces> {
     match c.hub_token().filter(|_| !c.mode_local()) {
         Some(token) => Ok(Acces { hub: c.cfg["auth"]["hubUrl"].as_str().unwrap_or("").to_string(), token }),
-        None => Err("Connectez-vous au HUB pour retrouver vos amis".into()),
+        None => Err("Connecte-toi au HUB pour retrouver tes amis".into()),
     }
 }
 

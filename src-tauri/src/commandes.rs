@@ -42,7 +42,7 @@ fn activite_id() -> Option<String> {
 fn pas_en_jeu(c: &Ctx, id: &str) -> R<()> {
     c.connue(id)?;
     if activite_id().as_deref() == Some(id) {
-        return Err("Fermez le jeu avant de changer ses mods".into());
+        return Err("Ferme le jeu avant de changer ses mods".into());
     }
     Ok(())
 }
@@ -226,7 +226,7 @@ pub async fn instance_uninstall(app: AppHandle, webview: Webview, id: String, op
     let c = ctx(&app);
     let Some(i) = c.instance(&id) else { return Ok(json!({ "ok": false })) };
     if ACTIVITE.lock().unwrap().is_some() {
-        return Ok(json!({ "ok": false, "erreur": "Fermez le jeu avant de désinstaller" }));
+        return Ok(json!({ "ok": false, "erreur": "Ferme le jeu avant de désinstaller" }));
     }
     if !garder {
         let nom = i["name"].as_str().unwrap_or(&id).to_string();
@@ -562,7 +562,7 @@ pub async fn options_import(app: AppHandle, webview: Webview, id: String, key: S
     let c = ctx(&app);
     c.connue(&id)?;
     if activite_id().as_deref() == Some(id.as_str()) {
-        return Err("Fermez le jeu avant d\u{2019}importer vos options".into());
+        return Err("Ferme le jeu avant d\u{2019}importer tes options".into());
     }
     hors_du_fil(move || {
         let s = options::sources(&autres(&c, &id)).into_iter().find(|s| s.key == key).ok_or("Cette installation est introuvable")?;
@@ -882,7 +882,7 @@ pub async fn packs_remove(app: AppHandle, webview: Webview, id: String, kind: St
         return Err("Ce pack vient du modpack : il reviendrait au prochain lancement".into());
     }
     if trash::delete(&cible).is_err() {
-        return Err("Pack en cours d’utilisation : fermez le jeu, puis réessayez".into());
+        return Err("Pack en cours d’utilisation : ferme le jeu, puis réessaie".into());
     }
     packs_view(&id, &kind).await
 }
