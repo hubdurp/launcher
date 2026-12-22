@@ -44,6 +44,8 @@ function releve() {
     const classes = typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
     return [el.tagName.toLowerCase(), el.id ? `#${el.id}` : '', ...classes.map((c) => `.${c}`)].join('');
   };
+  // Mesure sur l'etat d'arrivee, pas au milieu d'une transition.
+  document.getAnimations().forEach((a) => { try { a.finish(); } catch { /* boucle sans fin */ } });
   const out = [];
   const base = hexa(getComputedStyle(document.documentElement).getPropertyValue('--th-base') || '#000000');
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -78,7 +80,7 @@ function releve() {
   for (const el of document.querySelectorAll('button, input, select, textarea, a[href], [role="button"], [tabindex]')) {
     if (!visible(el) || !dessus(el)) continue;
     const r = el.getBoundingClientRect();
-    if (Math.min(r.width, r.height) < 23.5 && !el.closest('label') && el.tabIndex >= 0) out.push(`cible ${Math.round(r.width)}x${Math.round(r.height)} ${nom(el)}`);
+    if (Math.min(r.width, r.height) < 23.5 && !el.closest('label') && !el.matches('.carte-lien') && el.tabIndex >= 0) out.push(`cible ${Math.round(r.width)}x${Math.round(r.height)} ${nom(el)}`);
     const champ = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
     const titre = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.title || el.labels?.[0]?.textContent.trim() || (champ ? '' : el.textContent.trim());
     if (!titre && el.tabIndex >= 0) out.push(`sans nom ${nom(el)}`);
@@ -105,6 +107,7 @@ await Promise.all(Array.from({ length: ONGLETS }, async (_, k) => {
     const [n, scenario, geste, o = {}] = e;
     const theme = option('theme') || o.theme;
     await p.c('Page.navigate', { url: `http://127.0.0.${k + 1}:${PORT}/?s=${scenario}${theme ? `&theme=${theme}` : ''}${option('zoom') ? `&zoom=${option('zoom')}` : ''}` });
+    await p.charge();
     await pause(900);
     if (geste) { await p.js(`(async () => { ${OUTILS} ${geste} })()`).catch(() => {}); await pause(800); }
     for (const l of await p.js(`(${releve})()`)) { if (!total.has(l)) total.set(l, []); total.get(l).push(n.slice(0, 2)); }

@@ -22,7 +22,7 @@
   if (!q.has('garde')) {
     localStorage.clear();
     if (!est('accueil-guide')) localStorage.setItem('hub.accueilFait', 'true');
-    if (q.get('theme')) localStorage.setItem('hub.theme', JSON.stringify({ preset: q.get('theme') }));
+    if (q.get('theme') || q.get('zoom')) localStorage.setItem('hub.theme', JSON.stringify({ preset: q.get('theme') || 'hub', texte: Number(q.get('zoom')) || 100 }));
     if (!est('nouveautes')) localStorage.setItem('hub.notesVues', JSON.stringify({ elysium: 99, everglades: 99 }));
     if (est('nominal', 'beaucoup')) localStorage.setItem('hub.favoris', JSON.stringify(['everglades']));
   }

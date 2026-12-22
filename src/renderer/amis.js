@@ -934,24 +934,25 @@
     state.root.classList.add('amis');
     state.root.innerHTML = `
       <header class="amis-tete">
-        <div class="amis-moi" data-zone="moi"></div>
+        <h1 class="page-title">Amis</h1>
         <div class="amis-ajout">
-          <input class="amis-champ" data-champ="ajout" type="search" maxlength="32" autocomplete="off" spellcheck="false"
-                 placeholder="Ajouter un ami : pseudo Discord ou Minecraft" />
+          <input class="amis-champ" data-champ="ajout" type="search" aria-label="Ajouter un ami" maxlength="32" autocomplete="off" spellcheck="false"
+                 placeholder="Pseudo Discord ou Minecraft à ajouter" />
           <div class="amis-resultats" data-zone="resultats" hidden></div>
         </div>
         <span class="amis-statut-choix" data-zone="reglages"></span>
         <button class="amis-btn amis-icone" data-act="actualiser" title="Actualiser" aria-label="Actualiser">&#x21bb;</button>
       </header>
-      <div class="amis-erreur" data-zone="erreur" hidden></div>
+      <div class="amis-erreur" data-zone="erreur" role="alert" hidden></div>
       <div class="amis-grille">
         <section class="amis-col">
-          <nav class="amis-onglets" data-zone="onglets"></nav>
+          <nav class="amis-onglets" data-zone="onglets" aria-label="Listes"></nav>
           <div class="amis-col-pied" data-zone="col-pied" hidden></div>
-          <input class="amis-champ amis-filtre" data-champ="filtre" type="search" placeholder="Filtrer" autocomplete="off" spellcheck="false" />
+          <input class="amis-champ amis-filtre" data-champ="filtre" type="search" placeholder="Filtrer" aria-label="Filtrer la liste" autocomplete="off" spellcheck="false" />
           <div class="amis-liste" data-zone="liste"></div>
+          <div class="amis-moi" data-zone="moi"></div>
         </section>
-        <section class="amis-col amis-fiche" data-zone="fiche"></section>
+        <section class="amis-col amis-fiche" data-zone="fiche" aria-label="Conversation"></section>
       </div>`;
 
     state.root.addEventListener('click', clic);
@@ -991,8 +992,17 @@
   let filEnBas = true;
   const zone = (nom) => state.root.querySelector(`[data-zone="${nom}"]`);
 
+  /** Redessine tout en rendant sa place au clavier : la liste est relue sans cesse. */
   function rendre() {
     if (!state.root) return;
+    const actif = document.activeElement;
+    const cle = actif?.dataset?.act && state.root.contains(actif)
+      ? ['act', 'id', 'uid', 'tab', 'mode'].filter((k) => actif.dataset[k] !== undefined).map((k) => `[data-${k}="${CSS.escape(actif.dataset[k])}"]`).join('') : '';
+    dessiner();
+    if (cle && !state.root.contains(document.activeElement)) state.root.querySelector(cle)?.focus({ preventScroll: true });
+  }
+
+  function dessiner() {
     rendreMoi();
     rendreReglages();
     rendreErreur();
@@ -1005,7 +1015,7 @@
     const me = state.snap?.me;
     const el = zone('moi');
     if (!me) {
-      el.innerHTML = '<span class="amis-av amis-av-vide amis-av-moi">?</span><div class="amis-moi-txt"><b>Amis</b></div>';
+      el.innerHTML = '';
       return;
     }
     // Saisie du statut en cours : on ne reconstruit pas le champ sous les doigts du joueur.
@@ -1027,7 +1037,7 @@
             </div>
           </span>
           <input class="amis-champ amis-statut" data-champ="statut" maxlength="80" autocomplete="off"
-                 placeholder="Statut personnalisé" value="${esc(me.customStatus || '')}" />
+                 placeholder="Statut personnalisé" aria-label="Statut personnalisé" value="${esc(me.customStatus || '')}" />
         </div>
       </div>`;
   }
@@ -1057,7 +1067,10 @@
   function rendreErreur() {
     const el = zone('erreur');
     el.hidden = !state.error;
-    el.textContent = state.error || '';
+    // Reecrit seulement s'il change : un lecteur d'ecran le relirait a chaque passage.
+    if (el.dataset.texte === (state.error || '')) return;
+    el.dataset.texte = state.error || '';
+    el.innerHTML = state.error ? `<span>${esc(state.error)}</span><button class="amis-btn" data-act="actualiser">Réessayer</button>` : '';
   }
 
   /** Pastilles : compteur rouge des non lus, compteur ambre des demandes, point des groupes rejoints. */
@@ -1075,7 +1088,7 @@
     const nonLusAmis = convs.filter((c) => c.kind === 'direct').reduce((t, c) => t + (c.unread || 0), 0);
     const nonLusGroupes = convs.filter((c) => c.kind === 'group').reduce((t, c) => t + (c.unread || 0), 0);
     const onglet = (id, label, extra = '') =>
-      `<button class="amis-onglet${state.tab === id ? ' actif' : ''}" data-act="onglet" data-tab="${id}">${label}${extra}</button>`;
+      `<button class="amis-onglet${state.tab === id ? ' actif' : ''}" data-act="onglet" data-tab="${id}" aria-pressed="${state.tab === id}">${label}${extra}</button>`;
     zone('onglets').innerHTML =
       onglet('amis', 'Amis', ` <span class="amis-compte">${enLigne}/${n}</span>${badge(nonLusAmis)}`) +
       onglet('groupes', 'Groupes', ` <span class="amis-compte">${groupes().length}</span>${
@@ -1105,7 +1118,7 @@
       : `<span class="amis-av-cadre">${dedans}</span>`;
     return `<div class="amis-ligne${actif ? ' actif' : ''}"${act ? ` data-act="${act}" data-id="${esc(id)}"` : ''}>
       ${cadre}
-      <span class="amis-ligne-txt"><b>${esc(u.name)}${insigne(u)}</b><small>${esc(sous)}</small></span>
+      <span class="amis-ligne-txt"><b>${act ? `<button type="button" class="carte-lien" data-act="${act}" data-id="${esc(id)}"${actif ? ' aria-current="true"' : ''}>${esc(u.name)}</button>` : esc(u.name)}${insigne(u)}</b><small>${esc(sous)}</small></span>
       ${droite}
     </div>`;
   }
@@ -1117,6 +1130,14 @@
 
   function vide(texte) {
     return `<div class="amis-vide">${esc(texte)}</div>`;
+  }
+
+  /** Grand panneau sans conversation : un titre, et le geste qui en ouvre une. */
+  function accueilFiche() {
+    if (!state.snap) return ['', ''];
+    if (state.tab === 'groupes') return [groupes().length ? 'Choisis un groupe' : 'Aucun groupe', '<button class="amis-btn amis-plein" data-act="nouveau-groupe">Créer un groupe</button>'];
+    const seul = !state.snap.friends.length;
+    return [seul ? 'Ajoute ton premier ami' : 'Choisis une conversation', `<button class="amis-btn${seul ? ' amis-plein' : ''}" data-act="chercher-ami">Ajouter un ami</button>`];
   }
 
   const pastilleNonLus = (n) => (n > 0 ? `<span class="amis-badge amis-badge-ligne" data-genre="messages" title="${esc(`${n} non lu${n > 1 ? 's' : ''}`)}">${n > 99 ? '99+' : n}</span>` : '');
@@ -1225,10 +1246,9 @@
     const cle = cleFiche();
     if (!cle) {
       el.dataset.cle = '';
-      const texte = state.tab === 'groupes'
-        ? (groupes().length ? 'Sélectionne un groupe' : 'Aucun groupe')
-        : (state.snap?.friends.length ? 'Sélectionne un ami' : 'Aucun ami');
-      el.innerHTML = vide(texte);
+      const [titre, geste] = accueilFiche();
+      const html = titre ? `<div class="amis-accueil"><strong>${titre}</strong>${geste}</div>` : '';
+      if (el.innerHTML !== html) el.innerHTML = html;
       return;
     }
     if (el.dataset.cle !== cle) {
@@ -1251,7 +1271,7 @@
           <div class="amis-saisie">
             <button class="amis-btn amis-icone" data-act="joindre" title="Joindre une image" aria-label="Joindre une image">+</button>
             <button class="amis-btn amis-mini amis-saisie-btn" data-act="captures" aria-expanded="false">Captures</button>
-            <textarea class="amis-champ amis-message" data-champ="message" rows="1" maxlength="${MAX_TEXTE}" spellcheck="true"
+            <textarea class="amis-champ amis-message" data-champ="message" rows="1" maxlength="${MAX_TEXTE}" spellcheck="true" aria-label="Message"
                       placeholder="${esc(`Message ${state.vue === 'ami' ? 'à' : 'dans'} ${nom || ''}`.trim())}"></textarea>
             <span data-zone="saisie-outils"></span>
             <button class="amis-btn amis-plein" data-act="envoyer">Envoyer</button>
@@ -2708,6 +2728,9 @@
       }
       case 'tr-envoyer':
         envoyerTransfert();
+        break;
+      case 'chercher-ami':
+        state.root.querySelector('[data-champ="ajout"]').focus();
         break;
       case 'actualiser':
         charger();

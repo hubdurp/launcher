@@ -54,9 +54,12 @@ export async function ouvrirChrome() {
       return {
         c, erreurs,
         js: async (expression) => { const r = await c('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; },
+        /** Attend la page et ses feuilles de style : a plusieurs de front, le delai varie. */
+        charge: async () => { for (let k = 0; k < 60; k += 1) { if (await c('Runtime.evaluate', { expression: "document.readyState === 'complete' && location.search !== '' && document.styleSheets.length > 0", returnByValue: true }).then((r) => r.result.value, () => false)) return; await pause(100); } },
         touche: async (key, o = {}) => { const code = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, ' ': 32 }[key] || key.toUpperCase().charCodeAt(0); const p = { key, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: code, modifiers: (o.maj ? 8 : 0) | (o.ctrl ? 2 : 0), text: key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined }; await c('Input.dispatchKeyEvent', { type: 'keyDown', ...p }); await c('Input.dispatchKeyEvent', { type: 'keyUp', ...p, text: undefined }); },
         taille: (w, h) => c('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }),
-        image: async (f) => { const { data } = await c('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(f, Buffer.from(data, 'base64')); },
+        // Six onglets de front : les animations y avancent au ralenti. On photographie l'etat d'arrivee.
+        image: async (f) => { await c('Runtime.evaluate', { expression: 'document.getAnimations().forEach((a) => { try { a.finish(); } catch { /* boucle sans fin */ } })' }); const { data } = await c('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(f, Buffer.from(data, 'base64')); },
       };
     },
     fermer: async () => { ws.close(); proc.kill(); await new Promise((ok) => setTimeout(ok, 400)); await fs.rm(profil, { recursive: true, force: true }).catch(() => {}); },
@@ -81,7 +84,8 @@ if (process.argv[1].endsWith('captures.mjs')) {
       const [[nom, scenario, geste, o = {}], [suffixe, [w, h]]] = suite;
       p.erreurs.length = 0;
       await p.taille(w, h);
-      await p.c('Page.navigate', { url: `http://127.0.0.${k + 1}:${PORT}/?s=${scenario}${o.theme ? `&theme=${o.theme}` : ''}` });
+      await p.c('Page.navigate', { url: `http://127.0.0.${k + 1}:${PORT}/?s=${scenario}${option('theme') || o.theme ? `&theme=${option('theme') || o.theme}` : ''}${option('zoom') ? `&zoom=${option('zoom')}` : ''}` });
+      await p.charge();
       await pause(1100);
       try { if (geste) { await p.js(`(async () => { const $$ = (s) => document.querySelector(s); const clic = (s) => $$(s).click(); const pause = (ms) => new Promise((ok) => setTimeout(ok, ms)); ${geste} })()`); await pause(o.attente || 900); } } catch (e) { p.erreurs.push(`geste : ${e.message}`); }
       await p.image(path.join(sortie, `${nom}-${suffixe}.png`));
