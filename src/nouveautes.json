@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.2.1",
+    "date": "2026-12-23",
+    "items": [
+      "Ton raccourci du menu Démarrer revient s’il avait disparu après une mise à jour."
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-12-22",
     "items": [

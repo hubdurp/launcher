@@ -748,12 +748,28 @@ function brancherPermissions() {
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => PERMISSIONS.has(permission));
 }
 
+/**
+ * Menu Demarrer : le raccourci a pu disparaitre pendant une mise a jour, et le
+ * joueur ne trouve plus le launcher. Repose seulement s'il manque, et seulement
+ * par un launcher installe : une copie d'essai ne doit pas s'y inscrire.
+ */
+function retablirRaccourci() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const nom = path.basename(process.execPath, '.exe');
+  if (!fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${nom}.exe`))) return;
+  const lien = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${nom}.lnk`);
+  if (fs.existsSync(lien)) return;
+  const ok = shell.writeShortcutLink(lien, 'create', { target: process.execPath, cwd: path.dirname(process.execPath), description: 'Launcher Minecraft Fabric du Hub du RP', icon: themedIcon(), iconIndex: 0, appUserModelId: 'fr.hubdurp.launcher' });
+  journal.write('info', `raccourci du menu Demarrer absent : ${ok ? 'repose' : 'non repose'}`);
+}
+
 app.whenReady().then(async () => {
   if (!verrou) return;
   brancherPermissions();
   journal.open(path.join(rootDir(APP_ID), 'logs'));
   modrinth.setVersion(app.getVersion());
   journal.write('info', `launcher ${app.getVersion()}, ${os.type()} ${os.release()}, ${Math.round(os.totalmem() / 1024 ** 3)} Go`);
+  try { retablirRaccourci(); } catch (err) { journal.write('info', `raccourci du menu Demarrer : ${err.message}`); }
   const fin = journal.temps('ouverture de la fenetre');
   await createWindow();
   fin();
@@ -983,6 +999,7 @@ setInterval(exporterInterface, 60 * 1000).unref();
  * Version pont : l'installateur publie est celui de la nouvelle base (NSIS). Il
  * s'installe en silence et relance le launcher (/R). Pas de /UPDATE : il ferait
  * sauter l'installation de WebView2, sans quoi le nouveau launcher ne s'ouvre pas.
+ * --updated et --force-run sont les memes demandes pour un installateur Electron.
  */
 async function installerEtQuitter() {
   await exporterInterface();
@@ -990,7 +1007,7 @@ async function installerEtQuitter() {
   if (!majFichier) { autoUpdater.quitAndInstall(true, true); return; }
   // Sinon electron-updater lance un second installateur a la fermeture.
   autoUpdater.autoInstallOnAppQuit = false;
-  const p = require('node:child_process').spawn(majFichier, ['/S', '/NS', '/R'], { detached: true, stdio: 'ignore' });
+  const p = require('node:child_process').spawn(majFichier, ['/S', '/NS', '/R', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
   p.unref();
   journal.write('maj', 'installateur lance, fermeture du launcher');
   setTimeout(() => app.quit(), 300);

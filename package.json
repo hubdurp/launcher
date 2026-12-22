@@ -1,6 +1,6 @@
 {
   "name": "launcher",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Launcher Minecraft Fabric du Hub du RP",
   "main": "src/main/main.js",
   "scripts": {
