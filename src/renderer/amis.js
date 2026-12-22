@@ -581,6 +581,8 @@
       state.chat = chatVide(cle, convId);
     }
     rendre();
+    // Une conversation s'ouvre pour ecrire : la saisie est prete, a la souris comme au clavier.
+    if (cle) zone('fiche').querySelector('[data-champ="message"]')?.focus({ preventScroll: true });
     if (state.chat.convId) sonderChat();
     if (cle) chargerPartie();
   }
@@ -997,7 +999,7 @@
     if (!state.root) return;
     const actif = document.activeElement;
     const cle = actif?.dataset?.act && state.root.contains(actif)
-      ? ['act', 'id', 'uid', 'tab', 'mode'].filter((k) => actif.dataset[k] !== undefined).map((k) => `[data-${k}="${CSS.escape(actif.dataset[k])}"]`).join('') : '';
+      ? actif.tagName.toLowerCase() + ['act', 'id', 'uid', 'tab', 'mode'].filter((k) => actif.dataset[k] !== undefined).map((k) => `[data-${k}="${CSS.escape(actif.dataset[k])}"]`).join('') : '';
     dessiner();
     if (cle && !state.root.contains(document.activeElement)) state.root.querySelector(cle)?.focus({ preventScroll: true });
   }

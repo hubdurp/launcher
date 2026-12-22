@@ -413,7 +413,7 @@ details .stats { margin-top: 16px; }
 .server-pane { margin-top: 18px; }
 .jeu-grid, .settings-body, .cp-grille { grid-template-columns: 200px minmax(0, 1fr); gap: 28px; }
 .jeu-nav, .settings-nav { gap: 2px; padding: 0; border: 0; background: none; }
-.jeu-nav button, .settings-nav button { min-height: 38px; padding: 0 12px; gap: 12px; border-radius: var(--r); font: 500 14px var(--f); color: var(--soft); }
+.jeu-nav button, .settings-nav button { min-height: 38px; padding: 6px 12px; gap: 12px; border-radius: var(--r); font: 500 14px/1.25 var(--f); color: var(--soft); }
 .jeu-nav button[aria-current="true"], .settings-nav button[aria-current="true"] { background: var(--hover); color: var(--text); font-weight: 600; box-shadow: none; }
 .jeu-nav button svg, .settings-nav button svg { width: 17px; height: 17px; color: inherit; }
 .nav-groupe { margin: 0; padding: 0 12px 4px; font: 550 13px var(--f); color: var(--muted); }
@@ -539,6 +539,7 @@ button + .nav-groupe { margin-top: 16px; }
 .news-lead::before, .news-mini::before { background: linear-gradient(0deg, rgba(8, 13, 15, .92) 0%, rgba(8, 13, 15, .55) 60%, rgba(8, 13, 15, .15) 100%); }
 :is(.news-lead, .news-mini, #news .card) :is(.news-meta, .news-lead-excerpt, .card-meta) { color: #d6dee2; }
 :is(.news-lead, .news-mini, #news .card) :is(.news-meta strong, .news-lead-title, .news-mini-title, .card-title) { color: #fff; }
+.news-lead, .news-mini { background-color: #0c1214; }
 .news-lead .news-read { color: #96e9e6; font-size: 14px; }
 .reader-close { background: rgba(8, 13, 15, .74); color: #fff; }
 .feed-head { align-items: center; }
@@ -801,7 +802,7 @@ html.theme-clair .palette-veil, html.theme-clair .logs, html.theme-clair .reader
   .scene { min-height: 262px; }
   .lib-tools .search-field input { width: 74px; }
   /* Favori et Alertes gardent leur nom pour les lecteurs d'ecran, l'icone suffit a l'oeil. */
-  .hero-btn { position: relative; width: 46px; padding: 0; }
+  .hero-btn { position: relative; justify-content: center; width: 46px; padding: 0; }
   .hero-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .lib-tools .sel { max-width: 128px; }
   .lc-body { gap: 8px; padding: 12px; }
@@ -810,6 +811,20 @@ html.theme-clair .palette-veil, html.theme-clair .logs, html.theme-clair .reader
 html.texte-grand .server-body { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 html.texte-grand :is(.jeu-grid, .settings-body, .cp-grille) { grid-template-columns: 170px minmax(0, 1fr); gap: 20px; }
 html.texte-grand .instance-menu { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; max-height: 280px; }
+html.texte-grand .amis-grille { min-height: 0; grid-template-columns: 236px minmax(0, 1fr); }
+html.texte-grand .amis-onglets { flex-wrap: wrap; }
+html.texte-grand .amis-onglet { flex-basis: 45%; }
+html.texte-grand .amis-pf-actions { position: static; }
+html.texte-grand .amis-pf-banniere { height: 34px; }
+html.texte-grand .amis-fiche { overflow-y: auto; }
+html.texte-grand .amis-fil { min-height: 90px; }
+html.texte-grand .amis-saisie-bloc { position: sticky; bottom: 0; z-index: 2; background: var(--pop); }
+html.texte-grand .amis-conv-tete .amis-actions { flex-wrap: wrap; }
+html.texte-grand .amis-conv-tete { flex-wrap: wrap; }
+html.texte-grand .amis-moi-ligne { flex-wrap: wrap; }
+html.texte-grand .amis-moi-ligne .amis-statut { flex: 1 1 100%; }
+html.texte-grand .amis-saisie { flex-wrap: wrap; }
+html.texte-grand .amis-saisie .amis-message { order: -1; flex: 1 1 100%; }
 html.texte-grand .onb-card { width: 640px; grid-template-columns: 190px 1fr; min-height: 380px; }
 
 /* Contraste eleve de Windows : les etats portes par un fond reprennent un trait. */

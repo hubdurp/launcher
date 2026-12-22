@@ -100,6 +100,8 @@
     const E = ['Lecture du serveur', 'Minecraft', 'Ressources du jeu', 'Java', 'Mods du serveur'];
     for (let k = 0; k < 5; k += 1) for (let p = 0; p <= 100; p += 10) { await attendre(45); emettre('progress', { ...PROGRES, instance: o.id, index: k, percent: p, label: E[k] }); }
     if (o.repair) return { ok: true, repaired: true, bilan: { remplaces: 2, gardes: 4 } };
+    const posee = etat.instances.find((i) => i.id === o.id);
+    if (posee) Object.assign(posee, { installed: true, installedBuild: posee.build });
     if (o.only) return { ok: true, installed: true };
     emettre('game', { type: 'started', instance: o.id, pid: 1 });
     setTimeout(() => emettre('game', { type: 'window', instance: o.id, since: Date.now() }), 1500);

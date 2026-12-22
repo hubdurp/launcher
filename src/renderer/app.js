@@ -3855,7 +3855,7 @@ function renderAppearance() {
       <span class="tc-pv"><i class="tc-side"></i><span class="tc-main"><em class="tc-acc"></em><em></em><em></em></span></span><b>${esc(p.name)}</b></button>`;
   const perso = prefs.custom ? { id: 'perso', name: 'Personnalisé', ...prefs.custom } : null;
   const couleur = (k, label) => `<label class="color-row"><span>${label}</span><input type="color" data-k="${k}" value="${cur[k]}" /></label>`;
-  const curseur = (k, label, min, max, unit) => `<label class="range-row"><span>${label}<output id="th-${k}">${cur[k]}${unit}</output></span><input type="range" data-k="${k}" data-unit="${unit}" min="${min}" max="${max}" value="${cur[k]}" /></label>`;
+  const curseur = (k, label, min, max, unit) => `<label class="range-row"><span>${label}<output id="th-${k}">${cur[k]}${unit}</output></span><input type="range" aria-label="${label}" data-k="${k}" data-unit="${unit}" min="${min}" max="${max}" value="${cur[k]}" /></label>`;
   box.innerHTML = `
     <div class="settings-card"><div><strong>Mode</strong></div>${seg('mode', mode, [['defaut', 'Sombre'], ['clair', 'Clair'], ['systeme', 'Comme Windows']])}</div>
     <div class="settings-card"><div><strong>Taille du texte</strong></div>${segTexte()}</div>
@@ -5118,7 +5118,9 @@ function suivreFenetres() {
   }
   const cible = retourFocus?.isConnected && retourFocus.getClientRects().length ? retourFocus : document.querySelector('.stage h1');
   retourFocus = null;
-  if (!cible || (document.activeElement && document.activeElement !== document.body)) return;
+  // L'element actif peut etre celui, deja masque, de la fenetre qui se ferme : il ne compte pas.
+  const actif = document.activeElement;
+  if (!cible || (actif && actif !== document.body && actif.getClientRects().length)) return;
   if (cible.tagName === 'H1') cible.tabIndex = -1;
   cible.focus({ preventScroll: true });
 }
