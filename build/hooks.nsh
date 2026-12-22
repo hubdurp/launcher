@@ -38,12 +38,14 @@ FileErrorText "Le fichier suivant n'a pas pu être écrit :$\r$\n$\r$\n$0$\r$\n$
 !define DOSSIER_ELECTRON "$LOCALAPPDATA\Programs\launcher"
 !define CLE_RUN "fr.hubdurp.launcher"
 !define CLE_WEBVIEW2 "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define EPINGLE "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${ANCIEN_NOM}.lnk"
 !define TRACE_PASSAGE "$TEMP\launcher-passage.log"
 
 Var ancienDemarrage
 Var ancienCode
 Var ancienEssai
 Var ancienAttente
+Var ancienBureau
 
 !macro TRACE TEXTE
   FileOpen $R9 "${TRACE_PASSAGE}" a
@@ -119,6 +121,13 @@ FunctionEnd
     RMDir "$LOCALAPPDATA\${PRODUCTNAME}"
   ${EndIf}
 
+  ; Pris avant de retirer l'ancien exe : tant qu'il manque, ouvrir un raccourci fait
+  ; proposer par Windows de le supprimer.
+  StrCpy $ancienBureau 0
+  ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+    StrCpy $ancienBureau 1
+  ${EndIf}
+
   ${If} $INSTDIR == "${DOSSIER_ELECTRON}"
   ${AndIf} ${FileExists} "${ANCIEN_DESINSTALLEUR}"
     ; Sans WebView2, la fenetre du nouveau launcher ne s'ouvrirait pas.
@@ -146,7 +155,7 @@ FunctionEnd
     ${OrIfNot} ${FileExists} "$PLUGINSDIR\nouveau.exe"
       !insertmacro ABANDONNER "nouvel exe non ecrit" "Le launcher n'a pas pu être écrit sur le disque. Libère de l'espace ou vérifie ton antivirus, puis relance l'installation."
     ${EndIf}
-    ; Les raccourcis existants sont reecrits plus bas : ceux que le joueur a retires ne reviennent pas.
+    ; Les raccourcis sont poses plus bas : le gabarit remettrait celui du bureau que le joueur a retire.
     StrCpy $NoShortcutMode 1
 
     ReadRegStr $ancienDemarrage HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${CLE_RUN}"
@@ -179,12 +188,10 @@ FunctionEnd
 !macroend
 
 ; L'icone des raccourcis d'Electron pointait sur un fichier de ses ressources :
-; on les reecrit au meme endroit, seulement s'ils existent.
-!macro REECRIRE_RACCOURCI CHEMIN
-  ${If} ${FileExists} "${CHEMIN}"
-    CreateShortcut "${CHEMIN}" "$INSTDIR\${MAINBINARYNAME}.exe"
-    !insertmacro SetLnkAppUserModelId "${CHEMIN}"
-  ${EndIf}
+; on les reecrit au meme endroit.
+!macro POSER_RACCOURCI CHEMIN
+  CreateShortcut "${CHEMIN}" "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro SetLnkAppUserModelId "${CHEMIN}"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -199,15 +206,26 @@ FunctionEnd
     ${If} $ancienDemarrage != ""
       WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${CLE_RUN}" '"$INSTDIR\${MAINBINARYNAME}.exe" --cache'
     ${EndIf}
-    !insertmacro REECRIRE_RACCOURCI "$SMPROGRAMS\${PRODUCTNAME}.lnk"
-    !insertmacro REECRIRE_RACCOURCI "$DESKTOP\${PRODUCTNAME}.lnk"
-    !insertmacro REECRIRE_RACCOURCI "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCTNAME}.lnk"
-    ; Le gabarit ne connait que `/R`.
+    ; Menu Demarrer : toujours, sans lui le joueur ne trouve plus le launcher.
+    !insertmacro POSER_RACCOURCI "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    ${If} $ancienBureau = 1
+    ${OrIf} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+      !insertmacro POSER_RACCOURCI "$DESKTOP\${PRODUCTNAME}.lnk"
+    ${EndIf}
+    ; Une epingle retiree ne se remet pas par programme : Windows tient sa liste a part.
+    ${If} ${FileExists} "${EPINGLE}"
+      !insertmacro POSER_RACCOURCI "${EPINGLE}"
+    ${EndIf}
+    ; Le gabarit ne connait que `/R`, et relance deja si on le lui demande ainsi.
     ${GetParameters} $R0
     ClearErrors
-    ${GetOptions} $R0 "--force-run" $R1
-    ${IfNot} ${Errors}
-      nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    ${GetOptions} $R0 "/R" $R1
+    ${If} ${Errors}
+      ClearErrors
+      ${GetOptions} $R0 "--force-run" $R1
+      ${IfNot} ${Errors}
+        nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+      ${EndIf}
     ${EndIf}
     ClearErrors
   ${EndIf}
