@@ -969,6 +969,8 @@ async function verifierInstallateur(info) {
 function installerEtQuitter() {
   quitter = true;
   if (!majFichier) { autoUpdater.quitAndInstall(true, true); return; }
+  // Sinon electron-updater lance un second installateur a la fermeture.
+  autoUpdater.autoInstallOnAppQuit = false;
   const p = require('node:child_process').spawn(majFichier, ['/S', '/UPDATE', '/R'], { detached: true, stdio: 'ignore' });
   p.unref();
   journal.write('maj', 'installateur lance, fermeture du launcher');
