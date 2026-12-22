@@ -113,7 +113,8 @@ fn console_jeu(app: &AppHandle, texte: &str) {
 const HUB_TITLE: &[u8] = include_bytes!("../../src/mods/hub-title.jar");
 
 async fn launcher_mods(minecraft: &str) -> Vec<std::path::PathBuf> {
-    let mut p = minecraft.split('.').map(|n| n.parse::<i64>().ok().unwrap_or(0));
+    // Comme parseInt : « 26.4-pre1 » vaut 26 et 4.
+    let mut p = minecraft.split('.').map(|n| n.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().unwrap_or(0));
     let (majeur, mineur) = (p.next().unwrap_or(0), p.next().unwrap_or(0));
     if majeur < 26 || (majeur == 26 && mineur < 1) {
         return vec![];
@@ -347,8 +348,12 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
     // reecrits : ceux modifies en jeu restent.
     let rj = etat::reglages_jeu(&c);
     let deja = c.store.get(&format!("optionsAppliquees.{id}")).cloned().unwrap_or(json!({}));
-    if let Some(a) = crate::options::apply_game_settings(&installe.paths.instance.join("options.txt"), &rj, &deja).await {
-        let _ = magasin::set(&format!("optionsAppliquees.{id}"), Value::Object(a));
+    match crate::options::apply_game_settings(&installe.paths.instance.join("options.txt"), &rj, &deja).await {
+        Ok(Some(a)) => {
+            let _ = magasin::set(&format!("optionsAppliquees.{id}"), Value::Object(a));
+        }
+        Ok(None) => {}
+        Err(e) => journal::write("jeu", &format!("options.txt non modifie : {e}")),
     }
     let plein_ecran = rj["fullscreen"] == true;
     let taille = rj["width"].as_u64().filter(|w| *w > 0).zip(rj["height"].as_u64().filter(|h| *h > 0)).filter(|_| !plein_ecran);
@@ -471,12 +476,32 @@ pub async fn jouer(app: &AppHandle, opts: &OptionsJeu) -> Value {
             let (h, t2, s2) = (hub_url.clone(), t.clone(), sid.clone());
             *pouls.lock().unwrap() = Some(tauri::async_runtime::spawn(async move {
                 let mut tic = tokio::time::interval(Duration::from_secs(300));
+                // Au reveil du PC, une seule fois et non un rattrapage de toute la veille.
+                tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 tic.tick().await;
                 loop {
                     tic.tick().await;
                     hub::update_session(&h, &t2, &s2, "heartbeat").await;
                 }
             }));
+        });
+    }
+
+    // Nouvelle version du modpack publiee pendant la partie : preparee en fond.
+    {
+        let (id, cible, build, envoi, arret) = (id.clone(), cible.clone(), installe.build, envoi.clone(), arret_mesures.clone());
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(15 * 60)).await;
+                if arret.load(Ordering::SeqCst) {
+                    return;
+                }
+                match install::prepare_update(&cible, build, |n| journal::write("jeu", &n)).await {
+                    Ok(Some((b, n))) if n > 0 => envoi("game:event", json!({ "type": "prepared", "build": b, "fichiers": n })),
+                    Ok(_) => {}
+                    Err(e) => journal::write("jeu", &format!("preparation de la mise a jour de {id} impossible : {}", e.message)),
+                }
+            }
         });
     }
 

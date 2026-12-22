@@ -171,7 +171,7 @@ fn ecriture(dir: &Path) -> Value {
 }
 
 fn memoire(alloue_go: f64) -> Value {
-    let total = crate::etat::ram_totale_go();
+    let total = crate::etat::ram_totale_exacte();
     let detail = format!("{} Go alloués sur {} Go", crate::magasin::arrondi(alloue_go), crate::magasin::arrondi(total));
     if alloue_go > total - 2.0 {
         item("Système", "Mémoire", "ko", format!("{detail} : trop, Windows n’aura plus assez"))

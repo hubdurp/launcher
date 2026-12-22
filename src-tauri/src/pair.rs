@@ -70,6 +70,45 @@ async fn repondre(flux: &mut tokio::net::TcpStream, statut: &str, corps: &str) {
     let _ = flux.shutdown().await;
 }
 
+/// Une requete du navigateur ; rend le jeton si c'est le retour attendu.
+async fn servir(mut flux: tokio::net::TcpStream, hub: &str, etat: &str) -> Option<String> {
+    let mut tampon = vec![0u8; 8192];
+    let n = tokio::time::timeout(Duration::from_secs(5), flux.read(&mut tampon)).await.ok().and_then(|r| r.ok()).unwrap_or(0);
+    let requete = String::from_utf8_lossy(&tampon[..n]).into_owned();
+    let cible = requete.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next()).unwrap_or("");
+    let u = match url::Url::parse(&format!("http://127.0.0.1{cible}")) {
+        Ok(u) if u.path() == "/callback" => u,
+        _ => {
+            repondre(&mut flux, "404 Not Found", "").await;
+            return None;
+        }
+    };
+    let q = |k: &str| u.query_pairs().find(|(c, _)| c == k).map(|(_, v)| v.into_owned());
+    let (mut hub_token, code, retour) = (q("hubToken"), q("code"), q("state"));
+    // Retour par code (HUB a jour) : le state d'abord, puis l'echange. Un HUB
+    // plus ancien renvoie encore le jeton lui-meme, accepte plus bas.
+    if let (Some(c), Some(r)) = (&code, &retour) {
+        if c.len() == 64 && c.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && meme_etat(r, etat) {
+            match claim_code(hub, c).await {
+                Ok(t) => hub_token = Some(t),
+                Err(_) => {
+                    repondre(&mut flux, "400 Bad Request", &page("Connexion refusée", "Vous pouvez fermer cette page et réessayer depuis le launcher.")).await;
+                    return None;
+                }
+            }
+        }
+    }
+    // Le state est la seule protection contre un site tiers qui ferait ouvrir
+    // cette adresse : sans lui, n'importe qui pourrait nous glisser un jeton.
+    let valide = hub_token.as_deref().is_some_and(|t| !t.is_empty()) && retour.as_deref().is_some_and(|r| meme_etat(r, etat));
+    if !valide {
+        repondre(&mut flux, "400 Bad Request", &page("Requête invalide", "Vous pouvez fermer cette page et réessayer depuis le launcher.")).await;
+        return None;
+    }
+    repondre(&mut flux, "200 OK", &page("Launcher connecté", "Vous pouvez fermer cette page et retourner sur le launcher.")).await;
+    hub_token
+}
+
 /// Boucle locale : rend l'adresse a ouvrir, puis attend le retour du navigateur.
 pub async fn start_loopback(hub: &str) -> Result<Appairage, String> {
     let etat = aleatoire_b64(24);
@@ -85,48 +124,23 @@ pub async fn start_loopback(hub: &str) -> Result<Appairage, String> {
     tauri::async_runtime::spawn(async move {
         let fin = tokio::time::sleep(LOOPBACK_TIMEOUT);
         tokio::pin!(fin);
+        // Une tache par connexion : un navigateur ouvre volontiers une connexion
+        // muette d'avance, qui ne doit retarder ni le vrai retour ni l'annulation.
+        let (trouve, mut retours) = tokio::sync::mpsc::channel::<String>(1);
+        let etat = Arc::new(etat);
         let resultat = loop {
-            let (mut flux, _) = tokio::select! {
+            let flux = tokio::select! {
                 _ = &mut fin => break Err("Délai dépassé".to_string()),
                 _ = a2.notified() => break Err("Annulé".to_string()),
-                a = ecoute.accept() => match a { Ok(x) => x, Err(_) => continue },
+                Some(t) = retours.recv() => break Ok(Jetons { hub_token: t }),
+                a = ecoute.accept() => match a { Ok((f, _)) => f, Err(_) => continue },
             };
-            let mut tampon = vec![0u8; 8192];
-            let n = tokio::time::timeout(Duration::from_secs(5), flux.read(&mut tampon)).await.ok().and_then(|r| r.ok()).unwrap_or(0);
-            let requete = String::from_utf8_lossy(&tampon[..n]).into_owned();
-            let cible = requete.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next()).unwrap_or("");
-            let Ok(u) = url::Url::parse(&format!("http://127.0.0.1{cible}")) else {
-                repondre(&mut flux, "404 Not Found", "").await;
-                continue;
-            };
-            if u.path() != "/callback" {
-                repondre(&mut flux, "404 Not Found", "").await;
-                continue;
-            }
-            let q = |k: &str| u.query_pairs().find(|(c, _)| c == k).map(|(_, v)| v.into_owned());
-            let (mut hub_token, code, retour) = (q("hubToken"), q("code"), q("state"));
-            // Retour par code (HUB a jour) : le state d'abord, puis l'echange. Un HUB
-            // plus ancien renvoie encore le jeton lui-meme, accepte plus bas.
-            if let (Some(c), Some(r)) = (&code, &retour) {
-                if c.len() == 64 && c.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && meme_etat(r, &etat) {
-                    match claim_code(&hub, c).await {
-                        Ok(t) => hub_token = Some(t),
-                        Err(_) => {
-                            repondre(&mut flux, "400 Bad Request", &page("Connexion refusée", "Vous pouvez fermer cette page et réessayer depuis le launcher.")).await;
-                            continue;
-                        }
-                    }
+            let (hub, etat, trouve) = (hub.clone(), etat.clone(), trouve.clone());
+            tauri::async_runtime::spawn(async move {
+                if let Some(t) = servir(flux, &hub, &etat).await {
+                    let _ = trouve.send(t).await;
                 }
-            }
-            // Le state est la seule protection contre un site tiers qui ferait ouvrir
-            // cette adresse : sans lui, n'importe qui pourrait nous glisser un jeton.
-            let valide = hub_token.as_deref().is_some_and(|t| !t.is_empty()) && retour.as_deref().is_some_and(|r| meme_etat(r, &etat));
-            if !valide {
-                repondre(&mut flux, "400 Bad Request", &page("Requête invalide", "Vous pouvez fermer cette page et réessayer depuis le launcher.")).await;
-                continue;
-            }
-            repondre(&mut flux, "200 OK", &page("Launcher connecté", "Vous pouvez fermer cette page et retourner sur le launcher.")).await;
-            break Ok(Jetons { hub_token: hub_token.unwrap() });
+            });
         };
         let _ = tx.send(resultat);
     });
@@ -231,12 +245,16 @@ mod tests {
                 s.read_to_string(&mut r).await.unwrap();
                 r.lines().next().unwrap().to_string()
             }
+            // Connexion muette laissee ouverte : elle ne retarde pas les suivantes.
+            let _muette = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}")).await.unwrap();
+            let debut = std::time::Instant::now();
             // Mauvais state, ou chemin inconnu : refuses, l'attente continue.
             assert!(appel(&port, "/callback?hubToken=T&state=faux".into()).await.contains("400"));
             assert!(appel(&port, "/autre".into()).await.contains("404"));
             assert!(appel(&port, format!("/callback?state={etat}")).await.contains("400"));
             assert!(appel(&port, format!("/callback?hubToken=JETON&state={etat}")).await.contains("200"));
             assert_eq!(a.resultat.await.unwrap().unwrap().hub_token, "JETON");
+            assert!(debut.elapsed() < Duration::from_secs(3));
         });
     }
 }

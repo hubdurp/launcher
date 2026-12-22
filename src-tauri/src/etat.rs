@@ -166,7 +166,12 @@ pub fn compte_public(a: Option<Value>) -> Value {
 /* ------------------------------------------------------------- memoire */
 
 pub fn ram_totale_go() -> f64 {
-    arrondi(memoire_totale() as f64 / 1024f64.powi(3))
+    arrondi(ram_totale_exacte())
+}
+
+/// Sans arrondi, pour comparer a un seuil : 7,8 Go n'en font pas 8.
+pub fn ram_totale_exacte() -> f64 {
+    memoire_totale() as f64 / 1024f64.powi(3)
 }
 
 #[cfg(windows)]
@@ -319,8 +324,7 @@ fn cmp_version(a: &str, b: &str) -> i32 {
     0
 }
 
-/// `launcherNotes` sans son ecriture : Electron note `versionVue` quand il n'y a
-/// rien a montrer, ici on se contente de ne rien montrer.
+/// `launcherNotes` : la version est notee vue des qu'il n'y a rien a montrer.
 fn notes_launcher(ctx: &Ctx) -> Value {
     let courante = ctx.version.as_str();
     let vue = ctx.store.str("versionVue");
@@ -339,7 +343,11 @@ fn notes_launcher(ctx: &Ctx) -> Value {
         })
         .map(|n| json!({ "version": n["version"], "date": n["date"], "items": n["items"] }))
         .collect();
-    if liste.is_empty() { Value::Null } else { Value::Array(liste) }
+    if liste.is_empty() {
+        let _ = crate::magasin::set("versionVue", Value::from(courante));
+        return Value::Null;
+    }
+    Value::Array(liste)
 }
 
 /// Copie un champ s'il existe : un champ absent reste absent, comme `undefined`.

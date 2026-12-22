@@ -213,6 +213,42 @@ pub async fn install(cfg: &Cible, suivi: &Suivi, opts: &Options) -> Result<Insta
     })
 }
 
+/// Mise a jour preparee pendant la partie : les fichiers nouveaux ou changes du
+/// modpack sont telecharges dans staging/<id>, sans toucher au dossier du jeu qui
+/// tourne. Le lancement suivant les pose sans attendre. Debit volontairement
+/// modeste : le joueur est en jeu. Rend la publication et le nombre de fichiers.
+pub async fn prepare_update(cfg: &Cible, build: Option<i64>, note: impl Fn(String)) -> Result<Option<(i64, usize)>, Erreur> {
+    if cfg.pack_base_url.is_empty() {
+        return Ok(None);
+    }
+    let paths = layout(&cfg.id);
+    let prochain = PathBuf::from(format!("{}.prochain", paths.manifest.display()));
+    let remote = pack::fetch_manifest(&cfg.pack_base_url, &prochain, &cfg.pack_headers).await?;
+    let Some(b) = remote.build.filter(|b| Some(*b) != build) else { return Ok(None) };
+    let manifest = mods::apply_choices(&remote.files, &remote.mods, &mods::load_choices(&paths.instance));
+    let previous = state::load(&paths.instance).await;
+    let checked = state::diff(&manifest, &paths.instance, &previous, 4, false, |_, _| {}).await?;
+    let mut n = 0;
+    // Un meme contenu sous plusieurs chemins ne se telecharge qu'une fois : rangement par empreinte.
+    let mut par_empreinte = serde_json::Map::new();
+    for rel in &checked.stale {
+        if pack::est_graine(rel, &remote.seed) && tokio::fs::metadata(emplacement(rel, &paths.instance)).await.is_ok() {
+            continue;
+        }
+        n += 1;
+        par_empreinte.insert(manifest[rel].as_str().unwrap_or_default().to_string(), manifest[rel].clone());
+    }
+    if n == 0 {
+        return Ok(Some((b, 0)));
+    }
+    let staging = paths.root.join("staging").join(&cfg.id);
+    let t = Travail { concurrency: 2, suivi: None, full: false };
+    let cles: Vec<String> = par_empreinte.keys().cloned().collect();
+    pack::download_files(&cfg.pack_base_url, &staging, &cles, &par_empreinte, &t, &cfg.pack_headers, None).await?;
+    note(format!("{n} fichier(s) de la version {b} prepares pendant la partie"));
+    Ok(Some((b, n)))
+}
+
 /// Poids d'une premiere installation : ce qui manque du jeu plus le contenu du serveur.
 /// Une estimation pour le bouton ; elle ne decide de rien.
 pub async fn estimate(cfg: &Cible) -> Result<u64, Erreur> {
@@ -236,7 +272,7 @@ pub async fn estimate(cfg: &Cible) -> Result<u64, Erreur> {
     }
     bytes += mojang::java_missing_bytes(vanilla["javaVersion"]["component"].as_str().unwrap_or("java-runtime-delta"), &paths.java).await?;
     if !cfg.pack_base_url.is_empty() {
-        bytes += pack::archive_size(&cfg.pack_base_url, &cfg.pack_headers).await;
+        bytes += pack::archive_size(&cfg.pack_base_url, &cfg.pack_headers).await?;
     }
     Ok(bytes)
 }

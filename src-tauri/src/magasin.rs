@@ -1,8 +1,8 @@
-//! Lecture des reglages et de l'etat de la version Electron, sans jamais les ecrire.
+//! Reglages, comptes et etat du launcher, repris de la version Electron.
 //!
-//! Les deux versions tournent cote a cote pendant la migration : celle-ci doit
-//! voir les memes comptes, instances et reglages, et ne rien changer sous les
-//! pieds de celle qui sert aux joueurs. Aucune fonction de ce module n'ecrit.
+//! Le store d'Electron (`config.json`) n'est que lu : ce que Tauri change va
+//! dans `config-tauri.json`, a cote. Seule exception, `oublier_electron` : une
+//! deconnexion ne doit pas laisser les anciens jetons sur le disque.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -48,13 +48,63 @@ pub fn fichier_tauri() -> PathBuf {
     fichier_store().with_file_name("config-tauri.json")
 }
 
-fn lire_objet(chemin: &std::path::Path) -> Value {
-    std::fs::read(chemin)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| Value::Object(Default::default()))
+enum Lu {
+    Objet(Value),
+    Absent,
+    /// Contenu qui n'est pas un objet JSON : coupure de courant, disque abime.
+    Abime,
 }
+
+/// Un fichier absent n'est pas un fichier illisible : prendre un verrou passager
+/// (antivirus, sauvegarde) pour un store vide ferait reecrire le tout sans les
+/// comptes. On reessaie, puis on rend l'erreur a l'appelant.
+fn lire_objet(chemin: &Path) -> std::io::Result<Lu> {
+    let mut essai = 0;
+    loop {
+        match std::fs::read(chemin) {
+            Ok(b) => {
+                return Ok(match serde_json::from_slice::<Value>(&b) {
+                    Ok(v) if v.is_object() => Lu::Objet(v),
+                    _ => Lu::Abime,
+                })
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Lu::Absent),
+            Err(_) if essai < 5 => {
+                essai += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40 * essai));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn copie_de_secours(chemin: &Path) -> PathBuf {
+    chemin.with_extension("json.bak")
+}
+
+/// Le store d'Electron et le patch de Tauri, lus une seule fois chacun.
+fn lire_paire() -> std::io::Result<(Value, Value)> {
+    let vide = || Value::Object(Default::default());
+    // Un store d'Electron abime vaut vide, comme electron-store le decide lui-meme.
+    let electron = match lire_objet(&fichier_store())? {
+        Lu::Objet(v) => v,
+        _ => vide(),
+    };
+    let chemin = fichier_tauri();
+    let tauri = match lire_objet(&chemin)? {
+        Lu::Objet(v) => v,
+        Lu::Absent => vide(),
+        Lu::Abime => match lire_objet(&copie_de_secours(&chemin))? {
+            Lu::Objet(v) => v,
+            _ => vide(),
+        },
+    };
+    Ok((electron, tauri))
+}
+
+/// Derniere paire lue correctement : ce que montre le launcher tant qu'un
+/// fichier reste verrouille, plutot qu'un joueur deconnecte sans raison.
+static DERNIERE: std::sync::Mutex<Option<(Value, Value)>> = std::sync::Mutex::new(None);
 
 /// Applique un Merge Patch : les objets se fusionnent, `null` retire, le reste remplace.
 fn appliquer(cible: &mut Value, patch: &Value) {
@@ -106,8 +156,12 @@ fn ecart(avant: &Value, apres: &Value) -> Option<Value> {
 
 impl Store {
     pub fn lire() -> Store {
-        let mut v = lire_objet(&fichier_store());
-        appliquer(&mut v, &lire_objet(&fichier_tauri()));
+        let mut derniere = DERNIERE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Ok(p) = lire_paire() {
+            *derniere = Some(p);
+        }
+        let Some((mut v, patch)) = derniere.clone() else { return Store(Value::Object(Default::default())) };
+        appliquer(&mut v, &patch);
         Store(v)
     }
 
@@ -132,26 +186,51 @@ static ECRITURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Lecture, modification et ecriture atomique de ce que Tauri a change, au
 /// format d'electron-store (JSON indente par tabulations, ordre des cles garde).
-/// Le store d'Electron n'est que lu.
+/// Le store d'Electron n'est que lu. Un fichier illisible fait echouer
+/// l'ecriture : mieux vaut un reglage perdu que les comptes.
 pub fn modifier(f: impl FnOnce(&mut serde_json::Map<String, Value>)) -> std::io::Result<()> {
     let _verrou = ECRITURE.lock().unwrap_or_else(|e| e.into_inner());
-    let electron = lire_objet(&fichier_store());
-    let mut vue = Store::lire().0;
+    let (electron, patch) = lire_paire()?;
+    let mut vue = electron.clone();
+    appliquer(&mut vue, &patch);
     f(vue.as_object_mut().expect("objet"));
     let patch = ecart(&electron, &vue).unwrap_or_else(|| Value::Object(Default::default()));
     let chemin = fichier_tauri();
+    match lire_objet(&chemin)? {
+        // La version precedente, valide, sert de secours si celle-ci s'abime.
+        Lu::Objet(_) => {
+            let _ = std::fs::copy(&chemin, copie_de_secours(&chemin));
+        }
+        // Garde de cote : le contenu peut encore se recuperer a la main.
+        Lu::Abime => {
+            let _ = std::fs::copy(&chemin, chemin.with_extension("json.abime"));
+        }
+        Lu::Absent => {}
+    }
+    ecrire_json(&chemin, &patch)
+}
+
+/// Ecriture atomique, au format d'electron-store.
+fn ecrire_json(chemin: &Path, valeur: &Value) -> std::io::Result<()> {
+    use std::io::Write;
     let mut texte = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(&mut texte, serde_json::ser::PrettyFormatter::with_indent(b"\t"));
-    serde::Serialize::serialize(&patch, &mut ser).map_err(std::io::Error::other)?;
+    serde::Serialize::serialize(valeur, &mut ser).map_err(std::io::Error::other)?;
     if let Some(dossier) = chemin.parent() {
         std::fs::create_dir_all(dossier)?;
     }
     let tmp = chemin.with_extension(format!("json.tmp-{}", std::process::id()));
-    std::fs::write(&tmp, &texte)?;
+    {
+        // Force sur le disque avant le renommage : sans cela, une coupure de
+        // courant laisse un fichier renomme mais vide.
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&texte)?;
+        f.sync_all()?;
+    }
     // Renommage par-dessus l'ancien : jamais de fichier a moitie ecrit.
     let mut essai = 0;
     loop {
-        match std::fs::rename(&tmp, &chemin) {
+        match std::fs::rename(&tmp, chemin) {
             Ok(()) => return Ok(()),
             Err(_) if essai < 5 => {
                 essai += 1;
@@ -194,6 +273,34 @@ pub fn delete(cle: &str) -> std::io::Result<()> {
         }
         o.shift_remove(parts[parts.len() - 1]);
     })
+}
+
+/// Retire des jetons du store d'Electron apres une deconnexion (`None`) ou le
+/// retrait d'un compte. Ne fait rien tant qu'Electron est installe : son
+/// fichier lui appartient encore.
+pub fn oublier_electron(uuid: Option<&str>) {
+    let ancien = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join(r"Programs\launcher\Uninstall Launcher - Hub du RP.exe");
+    if ancien.exists() {
+        return;
+    }
+    let _verrou = ECRITURE.lock().unwrap_or_else(|e| e.into_inner());
+    let chemin = fichier_store();
+    let Ok(Lu::Objet(mut v)) = lire_objet(&chemin) else { return };
+    if retirer_jetons(v.as_object_mut().expect("objet"), uuid) {
+        let _ = ecrire_json(&chemin, &v);
+    }
+}
+
+fn retirer_jetons(m: &mut serde_json::Map<String, Value>, uuid: Option<&str>) -> bool {
+    match uuid {
+        None => ["accounts", "activeAccount", "hubToken", "hubProfile"].iter().fold(false, |c, k| m.shift_remove(*k).is_some() || c),
+        Some(u) => {
+            let Some(l) = m.get_mut("accounts").and_then(Value::as_array_mut) else { return false };
+            let avant = l.len();
+            l.retain(|a| a["uuid"] != u);
+            l.len() != avant
+        }
+    }
 }
 
 pub fn pack() -> Value {
@@ -282,5 +389,40 @@ mod tests {
         appliquer(&mut relu, &p);
         assert_eq!(relu, vue);
         assert_eq!(ecart(&electron, &electron), None);
+    }
+
+    /// Un seul essai pour tout ce qui passe par LAUNCHER_STORE : la variable est
+    /// partagee par le processus de test.
+    #[test]
+    fn rien_ne_s_efface() {
+        let d = std::env::temp_dir().join(format!("magasin-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("LAUNCHER_STORE", d.join("config.json"));
+        std::fs::write(d.join("config.json"), r#"{"accounts":[{"uuid":"a"},{"uuid":"b"}],"hubToken":{"enc":"x"},"ram":{"max":6}}"#).unwrap();
+        set("instance", json!("s1")).unwrap();
+        set("ram.max", json!(8)).unwrap();
+        // Patch abime : la copie de secours prend le relais, l'ecriture suivante n'efface rien.
+        std::fs::write(d.join("config-tauri.json"), [0u8; 40]).unwrap();
+        assert_eq!(Store::lire().str("instance"), Some("s1"));
+        set("theme", json!("nuit")).unwrap();
+        assert_eq!(Store::lire().str("instance"), Some("s1"));
+        assert_eq!(Store::lire().get("accounts").unwrap().as_array().unwrap().len(), 2);
+        assert!(d.join("config-tauri.json.abime").exists() || d.join("config-tauri.json").with_extension("json.abime").exists());
+        // Fichier illisible (un dossier a sa place) : l'ecriture echoue, la vue reste la derniere bonne.
+        let patch = std::fs::read(d.join("config-tauri.json")).unwrap();
+        std::fs::remove_file(d.join("config-tauri.json")).unwrap();
+        std::fs::create_dir(d.join("config-tauri.json")).unwrap();
+        assert!(set("instance", json!("s2")).is_err());
+        assert_eq!(Store::lire().str("theme"), Some("nuit"));
+        std::fs::remove_dir(d.join("config-tauri.json")).unwrap();
+        std::fs::write(d.join("config-tauri.json"), patch).unwrap();
+        // Jetons d'Electron retires, le reste garde.
+        let mut m = json!({ "accounts": [{ "uuid": "a" }, { "uuid": "b" }], "hubToken": 1, "ram": 2 });
+        assert!(retirer_jetons(m.as_object_mut().unwrap(), Some("a")));
+        assert_eq!(m["accounts"], json!([{ "uuid": "b" }]));
+        assert!(retirer_jetons(m.as_object_mut().unwrap(), None));
+        assert_eq!(m, json!({ "ram": 2 }));
+        std::env::remove_var("LAUNCHER_STORE");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

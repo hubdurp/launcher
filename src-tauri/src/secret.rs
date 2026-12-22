@@ -13,6 +13,9 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 
+/// Jetons d'un poste ou DPAPI ne repond pas, le temps de cette session (`jetonsVolatils`).
+static VOLATILS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::LazyLock::new(Default::default);
+
 /// Cle AES de safeStorage, ou rien si elle est absente ou indechiffrable.
 pub fn cle() -> Option<[u8; 32]> {
     let brut = std::fs::read(crate::magasin::user_data().join("Local State")).ok()?;
@@ -29,6 +32,9 @@ pub fn cle() -> Option<[u8; 32]> {
 pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<String> {
     use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
     let stocke = stocke?.as_object()?;
+    if let Some(v) = stocke.get("volatil") {
+        return VOLATILS.lock().unwrap_or_else(|e| e.into_inner()).get(v.as_str()?).cloned();
+    }
     // Ecrit par ce launcher : DPAPI direct, sans la cle de Chromium.
     if let Some(d) = stocke.get("dpapi") {
         let blob = STANDARD.decode(d.as_str()?).ok()?;
@@ -50,12 +56,17 @@ pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<Stri
 
 /// Chiffre un jeton pour le store de ce launcher : DPAPI, lie au compte Windows
 /// du joueur (meme protection que `safeStorage`). Rien n'est ecrit en clair :
-/// sans DPAPI, le jeton ne survit pas a la session et le joueur se reconnecte.
+/// sans DPAPI, le jeton reste en memoire (`volatil`) et ne survit pas a la session.
 pub fn chiffrer(valeur: &str) -> Option<Value> {
     if valeur.is_empty() {
         return None;
     }
-    Some(serde_json::json!({ "dpapi": STANDARD.encode(dpapi::chiffrer(valeur.as_bytes())?) }))
+    if let Some(blob) = dpapi::chiffrer(valeur.as_bytes()) {
+        return Some(serde_json::json!({ "dpapi": STANDARD.encode(blob) }));
+    }
+    let id: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
+    VOLATILS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), valeur.to_string());
+    Some(serde_json::json!({ "volatil": id }))
 }
 
 #[cfg(windows)]

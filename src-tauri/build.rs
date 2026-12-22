@@ -56,6 +56,7 @@ const COMMANDES: &[&str] = &[
     "mods_update",
     "packs_view_cmd",
     "packs_add",
+    "depot_image",
     "packs_remove",
     "packs_folder",
     "packs_sources",
@@ -128,6 +129,10 @@ fn capacite() {
 }
 
 fn main() {
+    // Le numero montre au joueur vient de package.json, celui du code de Cargo.toml.
+    println!("cargo:rerun-if-changed=../package.json");
+    let paquet = std::fs::read_to_string("../package.json").expect("package.json");
+    assert!(paquet.contains(&format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"))), "Cargo.toml et package.json portent deux versions");
     capacite();
     tauri_build::try_build(
         tauri_build::Attributes::new()

@@ -28,6 +28,7 @@ fn entetes(req: reqwest::RequestBuilder, headers: &[(String, String)]) -> reqwes
 pub async fn fetch_manifest(base: &str, dest: &Path, headers: &[(String, String)]) -> Result<Distant, Erreur> {
     let res = entetes(net::client().get(format!("{base}/manifest")), headers)
         .header("Cache-Control", "no-store")
+        .timeout(std::time::Duration::from_secs(60))
         .send()
         .await
         .map_err(|e| Erreur::new(net::texte_reqwest(&e)))?;
@@ -224,11 +225,12 @@ pub async fn verify_extracted(game_dir: &Path, rels: &[String], manifest: &Map<S
 }
 
 /// Poids de l'archive complete, lu dans l'en-tete sans rien telecharger.
-pub async fn archive_size(base: &str, headers: &[(String, String)]) -> u64 {
+pub async fn archive_size(base: &str, headers: &[(String, String)]) -> Result<u64, Erreur> {
     let r = entetes(net::client().get(format!("{base}/archive")), headers).timeout(std::time::Duration::from_secs(8)).send().await;
     match r {
-        Ok(res) if res.status().is_success() => res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0),
-        _ => 0,
+        Ok(res) if res.status().is_success() => res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).map_or_else(|| Err(Erreur::new("poids de l'archive inconnu")), Ok),
+        Ok(res) => Err(Erreur::new(format!("HTTP {}", res.status().as_u16()))),
+        Err(e) => Err(Erreur::new(net::texte_reqwest(&e))),
     }
 }
 
@@ -255,13 +257,16 @@ pub async fn cleanup(manifest: &Map<String, Value>, game_dir: &Path, keep: &[Str
                 continue;
             }
             if !allowed.is_empty() {
-                if let Ok(h) = net::file_hash(&file, Algo::Sha256).await {
-                    if allowed.contains(&h) {
-                        continue;
-                    }
+                let h = net::file_hash(&file, Algo::Sha256).await?;
+                if allowed.contains(&h) {
+                    continue;
                 }
             }
-            let _ = tokio::fs::remove_file(&file).await;
+            // Un jar reste en place serait charge par Fabric : mieux vaut s'arreter.
+            match tokio::fs::remove_file(&file).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
             removed.push(rel);
         }
     }

@@ -18,6 +18,7 @@
 !define ANCIEN_DESINSTALLEUR "$INSTDIR\Uninstall ${ANCIEN_NOM}.exe"
 !define DOSSIER_ELECTRON "$LOCALAPPDATA\Programs\launcher"
 !define CLE_RUN "fr.hubdurp.launcher"
+!define CLE_WEBVIEW2 "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define TRACE_PASSAGE "$TEMP\launcher-passage.log"
 
 Var ancienDemarrage
@@ -61,12 +62,17 @@ Function DossierParDefaut
   ${EndIf}
 FunctionEnd
 
-; `/R` : la mise a jour doit toujours rendre un launcher ouvert, l'ancien si le
-; passage a echoue.
+; La mise a jour doit toujours rendre un launcher ouvert, l'ancien si elle a
+; echoue. `/R` vient de Tauri et du pont ; `--force-run` d'electron-updater, pour
+; un joueur passe directement d'une 0.1.x a cette version.
 Function RouvrirAncien
   ${GetParameters} $R0
   ClearErrors
   ${GetOptions} $R0 "/R" $R1
+  ${If} ${Errors}
+    ClearErrors
+    ${GetOptions} $R0 "--force-run" $R1
+  ${EndIf}
   ${IfNot} ${Errors}
   ${AndIf} ${FileExists} "${ANCIEN_EXE}"
     nsis_tauri_utils::RunAsUser "${ANCIEN_EXE}" ""
@@ -74,10 +80,17 @@ Function RouvrirAncien
 FunctionEnd
 
 Function .onInstFailed
-  ${If} ${FileExists} "${ANCIEN_DESINSTALLEUR}"
-    Call RouvrirAncien
-  ${EndIf}
+  Call RouvrirAncien
 FunctionEnd
+
+; Tout ce qui peut manquer au nouveau launcher se verifie avant de retirer l'ancien.
+!macro ABANDONNER MOTIF TEXTE
+  !insertmacro TRACE "abandon : ${MOTIF}"
+  SetErrorLevel 2
+  MessageBox MB_OK|MB_ICONEXCLAMATION "${TEXTE}" /SD IDOK
+  Call RouvrirAncien
+  Quit
+!macroend
 
 !macro NSIS_HOOK_PREINSTALL
   ; En silencieux, aucune page : le dossier se corrige ici.
@@ -89,13 +102,40 @@ FunctionEnd
 
   ${If} $INSTDIR == "${DOSSIER_ELECTRON}"
   ${AndIf} ${FileExists} "${ANCIEN_DESINSTALLEUR}"
+    ; Sans WebView2, la fenetre du nouveau launcher ne s'ouvrirait pas.
+    ; Installe pour tout le PC, il s'inscrit dans la vue 32 bits du registre, que
+    ; l'installateur (vue 64 bits) ne voit que par WOW6432Node.
+    ReadRegStr $R0 HKLM "SOFTWARE\WOW6432Node\${CLE_WEBVIEW2}" "pv"
+    ${If} $R0 == ""
+    ${OrIf} $R0 == "0.0.0.0"
+      ReadRegStr $R0 HKLM "SOFTWARE\${CLE_WEBVIEW2}" "pv"
+    ${EndIf}
+    ${If} $R0 == ""
+    ${OrIf} $R0 == "0.0.0.0"
+      ReadRegStr $R0 HKCU "SOFTWARE\${CLE_WEBVIEW2}" "pv"
+    ${EndIf}
+    ${If} $R0 == ""
+    ${OrIf} $R0 == "0.0.0.0"
+      !insertmacro ABANDONNER "WebView2 absent" "Microsoft Edge WebView2 n'a pas pu être installé. Vérifiez votre connexion puis relancez l'installation."
+    ${EndIf}
+    ; Le nouvel exe est ecrit une premiere fois a cote : disque plein ou antivirus
+    ; se voient ici, pendant que l'ancien launcher est encore entier.
+    InitPluginsDir
+    ClearErrors
+    File "/oname=$PLUGINSDIR\nouveau.exe" "${MAINBINARYSRCPATH}"
+    ${If} ${Errors}
+    ${OrIfNot} ${FileExists} "$PLUGINSDIR\nouveau.exe"
+      !insertmacro ABANDONNER "nouvel exe non ecrit" "Le launcher n'a pas pu être écrit sur le disque. Libérez de l'espace ou vérifiez votre antivirus, puis relancez l'installation."
+    ${EndIf}
+    ; Les raccourcis existants sont reecrits plus bas : ceux que le joueur a retires ne reviennent pas.
+    StrCpy $NoShortcutMode 1
+
     ReadRegStr $ancienDemarrage HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${CLE_RUN}"
     !insertmacro ATTENDRE_FERMETURE 40
     !insertmacro TRACE "attente de fermeture : $ancienAttente demi-secondes"
 
     ; Comme electron-builder : une copie hors du dossier. Lance sur place, le
     ; desinstallateur ne peut pas deplacer son propre fichier et abandonne tout.
-    InitPluginsDir
     CopyFiles /SILENT "${ANCIEN_DESINSTALLEUR}" "$PLUGINSDIR\ancien-desinstalleur.exe"
     SetOutPath $TEMP
     StrCpy $ancienEssai 0
@@ -114,11 +154,7 @@ FunctionEnd
     SetOutPath $INSTDIR
 
     ${If} $ancienCode != 0
-      !insertmacro TRACE "abandon : ancien launcher garde"
-      SetErrorLevel 2
-      MessageBox MB_OK|MB_ICONEXCLAMATION "L'ancienne version n'a pas pu être retirée. Fermez le launcher puis relancez l'installation." /SD IDOK
-      Call RouvrirAncien
-      Quit
+      !insertmacro ABANDONNER "ancien launcher garde" "L'ancienne version n'a pas pu être retirée. Fermez le launcher puis relancez l'installation."
     ${EndIf}
   ${EndIf}
 !macroend
@@ -133,6 +169,12 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; Dernier filet : en silencieux, NSIS passe sous silence un fichier non ecrit.
+  ${IfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${AndIf} ${FileExists} "$PLUGINSDIR\nouveau.exe"
+    CopyFiles /SILENT "$PLUGINSDIR\nouveau.exe" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro TRACE "exe pose depuis la copie"
+  ${EndIf}
   ${If} $INSTDIR == "${DOSSIER_ELECTRON}"
     !insertmacro TRACE "nouveau launcher ecrit"
     ${If} $ancienDemarrage != ""
@@ -141,5 +183,21 @@ FunctionEnd
     !insertmacro REECRIRE_RACCOURCI "$SMPROGRAMS\${PRODUCTNAME}.lnk"
     !insertmacro REECRIRE_RACCOURCI "$DESKTOP\${PRODUCTNAME}.lnk"
     !insertmacro REECRIRE_RACCOURCI "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCTNAME}.lnk"
+    ; Le gabarit ne connait que `/R`.
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "--force-run" $R1
+    ${IfNot} ${Errors}
+      nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
+; Le gabarit ne retire que sa propre entree : la notre resterait au demarrage de Windows.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+  ${AndIf} $INSTDIR == "${DOSSIER_ELECTRON}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${CLE_RUN}"
   ${EndIf}
 !macroend

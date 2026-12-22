@@ -101,9 +101,14 @@ pub fn sources(others: &[(String, String, PathBuf)]) -> Vec<Source> {
     out
 }
 
+/// Un octet hors UTF-8 (pack nomme par un vieil outil) ne rend pas le fichier illisible.
+fn lire_texte(f: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&std::fs::read(f)?).into_owned())
+}
+
 /// Fusionne les reglages du joueur de `source` dans `target`. Rend le nombre de reglages repris.
 pub fn import_into(source: &Path, target: &Path) -> std::io::Result<usize> {
-    let src = parse(&std::fs::read_to_string(source)?);
+    let src = parse(&lire_texte(source)?);
     // Ordre de la source, derniere valeur gardee : comme une Map de JavaScript.
     let mut wanted: Vec<(String, String)> = vec![];
     for (n, v) in src.iter().filter(|(n, v)| kept(n, v)) {
@@ -115,7 +120,9 @@ pub fn import_into(source: &Path, target: &Path) -> std::io::Result<usize> {
     if wanted.is_empty() {
         return Ok(0);
     }
-    let lines: Vec<(String, String)> = match std::fs::read_to_string(target) {
+    let lines: Vec<(String, String)> = match lire_texte(target) {
+        // Un fichier present mais illisible ne doit pas etre pris pour un fichier absent.
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         Err(_) => {
             // Fichier neuf : la ligne `version` de la source dit au jeu de quel format il s'agit.
             let mut l: Vec<_> = src.iter().find(|(n, _)| n == "version").cloned().into_iter().collect();
@@ -154,9 +161,12 @@ pub fn import_into(source: &Path, target: &Path) -> std::io::Result<usize> {
 /// limite d'images ou une distance reglee en jeu repartait a chaque lancement.
 /// Renvoie les valeurs voulues, a garder pour le prochain appel (`None` si le
 /// fichier n'existe pas encore).
-pub async fn apply_game_settings(file: &Path, r: &serde_json::Value, deja: &serde_json::Value) -> Option<serde_json::Map<String, serde_json::Value>> {
+pub async fn apply_game_settings(file: &Path, r: &serde_json::Value, deja: &serde_json::Value) -> std::io::Result<Option<serde_json::Map<String, serde_json::Value>>> {
     use serde_json::Value;
-    let texte = tokio::fs::read_to_string(file).await.ok()?;
+    let texte = match lire_texte(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        t => t?,
+    };
     let mut voulu: Vec<(&str, String)> = vec![];
     let borne = |v: &Value, min: f64, max: f64| v.as_f64().filter(|x| x.is_finite()).map(|x| crate::magasin::arrondi(x).clamp(min, max) as i64);
     if let Some(n) = borne(&r["renderDistance"], 2.0, 32.0) {
@@ -174,7 +184,7 @@ pub async fn apply_game_settings(file: &Path, r: &serde_json::Value, deja: &serd
     let valeurs: serde_json::Map<String, Value> = voulu.iter().map(|(k, v)| ((*k).to_string(), Value::from(v.clone()))).collect();
     voulu.retain(|(n, v)| deja.get(*n).and_then(Value::as_str) != Some(v.as_str()));
     if voulu.is_empty() {
-        return Some(valeurs);
+        return Ok(Some(valeurs));
     }
     let mut vus: Vec<&str> = vec![];
     let mut lignes: Vec<(String, String)> = parse(&texte)
@@ -193,6 +203,6 @@ pub async fn apply_game_settings(file: &Path, r: &serde_json::Value, deja: &serd
         }
     }
     let sortie = format!("{}\n", lignes.iter().map(|(n, v)| format!("{n}:{v}")).collect::<Vec<_>>().join("\n"));
-    tokio::fs::write(file, sortie).await.ok()?;
-    Some(valeurs)
+    tokio::fs::write(file, sortie).await?;
+    Ok(Some(valeurs))
 }

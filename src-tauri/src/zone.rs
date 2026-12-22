@@ -57,7 +57,9 @@ pub fn maj_zone(app: &AppHandle) {
     let mut g = ZONE.lock().unwrap();
     if !zone_voulue(app) {
         // Retirer l'icone la fait disparaitre : on lache la poignee.
+        // Tauri en garde une copie : sans ce retrait, l'icone resterait affichee.
         *g = None;
+        let _ = app.remove_tray_by_id("zone");
         return;
     }
     if g.is_some() {
@@ -66,6 +68,21 @@ pub fn maj_zone(app: &AppHandle) {
     match creer_icone(app) {
         Ok(t) => *g = Some(t),
         Err(e) => crate::journal::write("erreur", &format!("zone de notification : {e}")),
+    }
+}
+
+/// Menu de l'icone. Pose une seule fois au demarrage : attache a l'icone, il
+/// s'ajouterait a chaque fois que le joueur la reactive.
+pub fn menu(app: &AppHandle, id: &str) {
+    match id {
+        "ouvrir" => montrer(app, None),
+        "amis" => montrer(app, Some(json!({ "vue": "amis" }))),
+        "majs" => {
+            crate::maj::verifier_en_fond(app);
+            montrer(app, Some(json!({ "vue": "majs" })));
+        }
+        "quitter" => quitter(app),
+        _ => {}
     }
 }
 
@@ -79,16 +96,6 @@ fn creer_icone(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .tooltip("Launcher du HUB")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, ev| match ev.id().as_ref() {
-            "ouvrir" => montrer(app, None),
-            "amis" => montrer(app, Some(json!({ "vue": "amis" }))),
-            "majs" => {
-                crate::maj::verifier_en_fond(app);
-                montrer(app, Some(json!({ "vue": "majs" })));
-            }
-            "quitter" => quitter(app),
-            _ => {}
-        })
         .on_tray_icon_event(|t, ev| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
                 montrer(t.app_handle(), None);
@@ -200,6 +207,8 @@ pub fn lancer_sonde(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut tic = tokio::time::interval(Duration::from_secs(90));
+        // Au reveil du PC, une seule fois et non un rattrapage de toute la veille.
+        tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tic.tick().await;
             sonder(&app).await;

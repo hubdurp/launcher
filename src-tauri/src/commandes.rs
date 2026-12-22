@@ -88,7 +88,18 @@ pub async fn app_state(app: AppHandle, webview: Webview, options: Option<Options
     expediteur_sur(&webview)?;
     let rapide = options.unwrap_or_default().fast;
     let c = ctx(&app);
-    let source = if rapide && !c.mode_local() { "pending" } else { sync_instances(&c).await };
+    let source = if rapide && !c.mode_local() {
+        "pending"
+    } else {
+        crate::comptes::purger_sessions_hub(&c).await;
+        let source = sync_instances(&c).await;
+        crate::comptes::preparer(&ctx(&app)).await;
+        source
+    };
+    // Hors partie, le statut Discord montre le launcher (connexion ou deconnexion changent la donne).
+    if activite_id().is_none() {
+        crate::partie::montrer_presence(None);
+    }
     // Relu : la synchro vient peut-etre d'ecrire la liste.
     let c = ctx(&app);
     Ok(etat::app_state(&c, source).await)
@@ -520,6 +531,11 @@ pub fn game_reset_video(app: AppHandle, webview: Webview, id: String) -> R<Value
 
 /* ------------------------------------------------------- reglages repris */
 
+/// Parcours de disque d'une commande : un disque lent ne doit pas figer la fenetre.
+async fn hors_du_fil<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
 fn autres(c: &Ctx, id: &str) -> Vec<(String, String, PathBuf)> {
     c.instances()
         .iter()
@@ -532,25 +548,29 @@ fn autres(c: &Ctx, id: &str) -> Vec<(String, String, PathBuf)> {
 }
 
 #[tauri::command]
-pub fn options_sources(app: AppHandle, webview: Webview, id: String) -> R<Value> {
+pub async fn options_sources(app: AppHandle, webview: Webview, id: String) -> R<Value> {
     expediteur_sur(&webview)?;
     let c = ctx(&app);
     c.connue(&id)?;
-    Ok(Value::Array(options::sources(&autres(&c, &id)).into_iter().map(|s| json!({ "key": s.key, "label": s.label, "mtime": s.mtime })).collect()))
+    hors_du_fil(move || Ok(Value::Array(options::sources(&autres(&c, &id)).into_iter().map(|s| json!({ "key": s.key, "label": s.label, "mtime": s.mtime })).collect()))).await
 }
 
 /// L'interface ne designe qu'une source de la liste, jamais un chemin.
 #[tauri::command]
-pub fn options_import(app: AppHandle, webview: Webview, id: String, key: String) -> R<Value> {
+pub async fn options_import(app: AppHandle, webview: Webview, id: String, key: String) -> R<Value> {
     expediteur_sur(&webview)?;
     let c = ctx(&app);
     c.connue(&id)?;
     if activite_id().as_deref() == Some(id.as_str()) {
         return Err("Fermez le jeu avant d\u{2019}importer vos options".into());
     }
-    let s = options::sources(&autres(&c, &id)).into_iter().find(|s| s.key == key).ok_or("Cette installation est introuvable")?;
-    let n = options::import_into(&s.file, &layout(&id).instance.join("options.txt")).map_err(|e| net::texte_io(&e))?;
-    Ok(json!({ "count": n, "label": s.label }))
+    hors_du_fil(move || {
+        let s = options::sources(&autres(&c, &id)).into_iter().find(|s| s.key == key).ok_or("Cette installation est introuvable")?;
+        let n = options::import_into(&s.file, &layout(&id).instance.join("options.txt")).map_err(|e| net::texte_io(&e))?;
+        crate::journal::write("jeu", &format!("options de {id} : {n} reglage(s) repris de « {} »", s.label));
+        Ok(json!({ "count": n, "label": s.label }))
+    })
+    .await
 }
 
 /* ------------------------------------------------------------------ mods */
@@ -639,6 +659,24 @@ pub fn noter_deposes(chemins: &[PathBuf]) {
             d.insert(std::path::absolute(c).unwrap_or(c.clone()), Instant::now() + Duration::from_secs(300));
         }
     }
+}
+
+/// Octets d'une image deposee dans une conversation. WebView2 ne donne pas le
+/// contenu des fichiers deposes : la page le demande ici, seulement pour un
+/// chemin que l'evenement natif vient de voir, et seulement pour une image.
+#[tauri::command]
+pub async fn depot_image(webview: Webview, chemin: String) -> R<tauri::ipc::Response> {
+    expediteur_sur(&webview)?;
+    let p = std::path::absolute(&chemin).unwrap_or(PathBuf::from(&chemin));
+    let image = p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.to_lowercase().as_str()));
+    if !image || !DEPOSES.lock().unwrap().get(&p).is_some_and(|fin| *fin >= Instant::now()) {
+        return Err("Fichier refusé".into());
+    }
+    let taille = tokio::fs::metadata(&p).await.map_err(|e| net::texte_io(&e))?.len();
+    if taille > 64 * 1_048_576 {
+        return Err("Image trop lourde".into());
+    }
+    Ok(tauri::ipc::Response::new(tokio::fs::read(&p).await.map_err(|e| net::texte_io(&e))?))
 }
 
 fn chemins_deposes(files: &[String]) -> Option<Vec<PathBuf>> {
@@ -857,26 +895,29 @@ pub fn packs_folder(app: AppHandle, webview: Webview, id: String, kind: String) 
 }
 
 #[tauri::command]
-pub fn packs_sources(app: AppHandle, webview: Webview, id: String, kind: String) -> R<Value> {
+pub async fn packs_sources(app: AppHandle, webview: Webview, id: String, kind: String) -> R<Value> {
     expediteur_sur(&webview)?;
     let c = ctx(&app);
     c.connue(&id)?;
-    Ok(Value::Array(packs::sources(&installs(&c, &id), &kind)?.into_iter().map(|(i, n)| json!({ "key": i.key, "label": i.label, "count": n })).collect()))
+    hors_du_fil(move || Ok(Value::Array(packs::sources(&installs(&c, &id), &kind)?.into_iter().map(|(i, n)| json!({ "key": i.key, "label": i.label, "count": n })).collect()))).await
 }
 
 #[tauri::command]
-pub fn packs_source_list(app: AppHandle, webview: Webview, id: String, kind: String, key: String) -> R<Value> {
+pub async fn packs_source_list(app: AppHandle, webview: Webview, id: String, kind: String, key: String) -> R<Value> {
     expediteur_sur(&webview)?;
     let c = ctx(&app);
     c.connue(&id)?;
-    let src = installs(&c, &id).into_iter().find(|s| s.key == key).ok_or("Installation introuvable")?;
-    let mine: HashSet<String> = packs::list(&layout(&id).instance, &kind, &HashSet::new())?.iter().filter_map(|p| p["file"].as_str().map(String::from)).collect();
-    Ok(Value::Array(
-        packs::list(&src.dir, &kind, &HashSet::new())?
-            .into_iter()
-            .map(|p| json!({ "file": p["file"], "name": p["name"], "size": p["size"], "folder": p["folder"], "have": mine.contains(p["file"].as_str().unwrap_or("")) }))
-            .collect(),
-    ))
+    hors_du_fil(move || {
+        let src = installs(&c, &id).into_iter().find(|s| s.key == key).ok_or("Installation introuvable")?;
+        let mine: HashSet<String> = packs::list(&layout(&id).instance, &kind, &HashSet::new())?.iter().filter_map(|p| p["file"].as_str().map(String::from)).collect();
+        Ok(Value::Array(
+            packs::list(&src.dir, &kind, &HashSet::new())?
+                .into_iter()
+                .map(|p| json!({ "file": p["file"], "name": p["name"], "size": p["size"], "folder": p["folder"], "have": mine.contains(p["file"].as_str().unwrap_or("")) }))
+                .collect(),
+        ))
+    })
+    .await
 }
 
 /// L'interface ne designe qu'une installation de la liste et des packs qu'elle contient.

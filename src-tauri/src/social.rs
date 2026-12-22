@@ -364,6 +364,8 @@ pub fn battement(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut tic = tokio::time::interval(Duration::from_secs(60));
+        // Au reveil du PC, une seule fois et non un rattrapage de toute la veille.
+        tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         tic.tick().await;
         loop {
             tic.tick().await;

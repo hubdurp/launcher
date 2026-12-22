@@ -43,7 +43,7 @@ mod state;
 
 use serde_json::{json, Value};
 use tauri::image::Image;
-use tauri::webview::PageLoadEvent;
+use tauri::webview::{PageLoadEvent, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// Seule fenetre de l'application. Les commandes n'obeissent qu'a elle.
@@ -105,12 +105,11 @@ fn update_get(webview: tauri::Webview) -> Result<Value, String> {
     Ok(etat::update_get())
 }
 
-/// Notes du launcher vues. Electron l'ecrit dans le store ; ici rien n'est
-/// ecrit tant que les deux versions partagent ce fichier (les notes
-/// reviendront a chaque ouverture de la version Tauri, sans gene pour Electron).
+/// Notes du launcher vues.
 #[tauri::command]
-fn whatsnew_seen(webview: tauri::Webview) -> Result<bool, String> {
+fn whatsnew_seen(app: AppHandle, webview: tauri::Webview) -> Result<bool, String> {
     expediteur_sur(&webview)?;
+    magasin::set("versionVue", Value::from(app.package_info().version.to_string())).map_err(|e| net::texte_io(&e))?;
     Ok(true)
 }
 
@@ -225,16 +224,47 @@ pub(crate) fn icone() -> Option<Image<'static>> {
     Image::from_bytes(if barre_claire() { ICONE_CLAIRE } else { ICONE_SOMBRE }).ok()
 }
 
+/// Preferences que l'interface garde dans la page (theme, favoris, tri, alertes).
+/// Electron les rangeait sous une autre origine : la version pont les a copiees
+/// dans `interface.json`, posees ici une seule fois, avant tout script de la page.
+fn reprise_interface() -> String {
+    let lu = std::fs::read(magasin::fichier_store().with_file_name("interface.json")).ok().filter(|b| b.len() < 2_000_000);
+    let cles: serde_json::Map<String, Value> = lu
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, v)| k.starts_with("hub") && v.is_string())
+        .collect();
+    if cles.is_empty() {
+        return String::new();
+    }
+    format!(
+        "(() => {{ try {{ if (location.origin !== {:?} || window.top !== window || localStorage.getItem('hub.repris')) return; const p = {}; for (const k of Object.keys(p)) if (localStorage.getItem(k) === null) localStorage.setItem(k, p[k]); localStorage.setItem('hub.repris', '1'); }} catch {{ /* stockage indisponible */ }} }})();",
+        interface::ORIGINE,
+        Value::Object(cles)
+    )
+}
+
 fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let adresse = interface::adresse_accueil().parse().expect("adresse de l'interface");
     let mut b = WebviewWindowBuilder::new(app, PRINCIPALE, WebviewUrl::CustomProtocol(adresse))
         .title("Launcher - Hub du RP")
         .inner_size(1180.0, 720.0)
         .min_inner_size(1000.0, 640.0)
+        .center()
+        // Ni rechargement, ni impression, ni recherche d'Edge : F11 et Ctrl+K sont a l'interface.
+        .browser_accelerator_keys(false)
+        // Comme `brancherPermissions` : les notifications, et rien d'autre (camera, micro, position...).
+        .on_permission_request(|_, demande| match demande {
+            PermissionKind::Notifications => PermissionResponse::Allow,
+            _ => PermissionResponse::Deny,
+        })
         .decorations(false)
         .background_color(tauri::window::Color(0x0f, 0x11, 0x16, 0xff))
         // Montree au premier affichage de la page, comme `ready-to-show`.
         .visible(false)
+        .initialization_script(reprise_interface())
         .initialization_script(PONT)
         // Aucune navigation hors de l'interface ; les liens web partiront dans
         // le navigateur avec `open:external` (phase 1).
@@ -247,6 +277,10 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         });
     if let Some(i) = icone() {
         b = b.icon(i)?;
+    }
+    // Essai isole : son propre profil, pour ne pas ecrire dans celui du launcher installe.
+    if std::env::var_os("LAUNCHER_STORE").is_some() {
+        b = b.data_directory(magasin::fichier_store().with_file_name("webview"));
     }
     // Developpement seulement : port de debogage pour lire la console et faire
     // des captures, y compris lance par l'explorateur (qui ne transmet pas
@@ -300,7 +334,15 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    // Une seule instance : avec la zone de notification, relancer le launcher doit
+    // ramener la fenetre cachee, pas en ouvrir une seconde. Pas en developpement ni
+    // pendant un essai isole, qui doivent pouvoir tourner a cote du launcher installe.
+    let mut constructeur = tauri::Builder::default();
+    if !cfg!(debug_assertions) && std::env::var_os("LAUNCHER_STORE").is_none() {
+        constructeur = constructeur.plugin(tauri_plugin_single_instance::init(|app, _, _| zone::montrer(app, None)));
+    }
+    constructeur
+        .on_menu_event(|app, ev| zone::menu(app, ev.id().as_ref()))
         .register_uri_scheme_protocol(interface::SCHEMA, |ctx, requete| interface::repondre(ctx.app_handle(), &requete))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -353,6 +395,7 @@ pub fn run() {
             commandes::mods_update,
             commandes::packs_view_cmd,
             commandes::packs_add,
+            commandes::depot_image,
             commandes::packs_remove,
             commandes::packs_folder,
             commandes::packs_sources,

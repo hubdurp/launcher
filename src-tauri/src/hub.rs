@@ -53,7 +53,7 @@ pub async fn fetch_instances(hub: &str, token: &str) -> Result<Vec<Value>, Echec
 /// Seules les images et les liens en https passent.
 pub async fn fetch_news(hub: &str, token: &str) -> Result<Vec<Value>, Echec> {
     let v = lire(format!("{hub}/api/launcher/news"), token).await?;
-    let https = |u: &Value| u.as_str().filter(|s| s.len() >= 8 && s[..8].eq_ignore_ascii_case("https://")).map(Value::from).unwrap_or(Value::Null);
+    let https = |u: &Value| u.as_str().filter(|s| s.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"))).map(Value::from).unwrap_or(Value::Null);
     Ok(v["items"]
         .as_array()
         .into_iter()

@@ -43,9 +43,7 @@ fn client_token(c: &Ctx) -> String {
 /* ----------------------------------------------------- stockage des comptes */
 
 fn enregistrer(a: &CompteMs) -> R<()> {
-    let c = Ctx::lire(env!("CARGO_PKG_VERSION"));
-    let mut liste: Vec<Value> = c.comptes().into_iter().filter(|x| x["uuid"] != a.uuid.as_str()).collect();
-    liste.push(json!({
+    let compte = json!({
         "uuid": a.uuid,
         "username": a.username,
         "type": "msa",
@@ -54,9 +52,69 @@ fn enregistrer(a: &CompteMs) -> R<()> {
         "xuid": a.xuid,
         "expiresAt": magasin::num(a.expires_at),
         "addedAt": crate::mojang::now_ms(),
-    }));
-    magasin::set("accounts", Value::Array(liste)).map_err(|e| net::texte_io(&e))?;
-    magasin::set("activeAccount", Value::from(a.uuid.clone())).map_err(|e| net::texte_io(&e))
+    });
+    // Lecture et ecriture sous le meme verrou : un retrait de compte pendant un
+    // renouvellement ne doit ni ressusciter ce compte ni perdre le jeton neuf.
+    magasin::modifier(|m| {
+        let mut liste = liste_comptes(m);
+        liste.retain(|x| x["uuid"] != a.uuid.as_str());
+        liste.push(compte);
+        m.insert("accounts".into(), Value::Array(liste));
+        m.insert("activeAccount".into(), Value::from(a.uuid.clone()));
+    })
+    .map_err(|e| net::texte_io(&e))
+}
+
+fn liste_comptes(m: &serde_json::Map<String, Value>) -> Vec<Value> {
+    m.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Renouvellement silencieux a l'ouverture : un jeton vivant ne redemande rien au
+/// joueur, et un launcher ouvert sans jouer ne laisse pas vieillir la session.
+/// Une fois par compte et par session ; un echec ne bloque pas l'ecran.
+pub async fn preparer(c: &Ctx) {
+    // Tenu pendant le renouvellement : deux ouvertures de page proches ne doivent
+    // pas presenter deux fois le meme jeton tournant a Microsoft.
+    static PRET: tokio::sync::Mutex<Option<String>> = tokio::sync::Mutex::const_new(None);
+    let mut pret = PRET.lock().await;
+    let Some(uuid) = c.store.str("activeAccount") else { return };
+    if pret.as_deref() == Some(uuid) {
+        return;
+    }
+    // Relu sous le verrou : un premier passage vient peut-etre de renouveler.
+    let c = &Ctx::lire(&c.version);
+    let Some(stored) = c.comptes().into_iter().find(|a| a["uuid"] == uuid) else { return };
+    if ready(c, &stored).await.is_ok() {
+        *pret = Some(uuid.to_string());
+    }
+}
+
+/// Anciennes sessions de jeu du HUB : revoquees puis retirees, une fois
+/// (`purgeHubGameAccounts`). Le compte du HUB n'y perd rien, il vit dans le profil.
+pub async fn purger_sessions_hub(c: &Ctx) {
+    if c.cfg["auth"]["premiumOnly"] == false {
+        return;
+    }
+    let anciens: Vec<Value> = c.comptes().into_iter().filter(|a| a["type"] == "mojang").collect();
+    if anciens.is_empty() {
+        return;
+    }
+    let base = c.cfg["auth"]["baseUrl"].as_str().unwrap_or("");
+    for a in &anciens {
+        if let Some(t) = c.dechiffrer(a.get("secret")) {
+            let _ = net::client().post(format!("{base}/authserver/invalidate")).json(&json!({ "accessToken": t })).timeout(std::time::Duration::from_secs(10)).send().await;
+        }
+    }
+    let _ = magasin::modifier(|m| {
+        let mut liste = liste_comptes(m);
+        liste.retain(|a| a["type"] != "mojang");
+        let actif = m.get("activeAccount").cloned().unwrap_or(Value::Null);
+        if !liste.iter().any(|a| a["uuid"] == actif) {
+            m.insert("activeAccount".into(), liste.first().map(|a| a["uuid"].clone()).unwrap_or(Value::Null));
+        }
+        m.insert("accounts".into(), Value::Array(liste));
+    });
+    journal::write("comptes", &format!("{} ancienne(s) session(s) de jeu du HUB retiree(s)", anciens.len()));
 }
 
 /// `ready(stored)` : rend un compte pret a servir, renouvele si besoin. Le jeton
@@ -212,9 +270,13 @@ pub async fn accounts_select(app: AppHandle, webview: Webview, uuid: String) -> 
 #[tauri::command]
 pub fn accounts_remove(app: AppHandle, webview: Webview, uuid: String) -> R<usize> {
     expediteur_sur(&webview)?;
-    let c = ctx(&app);
-    let restants: Vec<Value> = c.comptes().into_iter().filter(|a| a["uuid"] != uuid.as_str()).collect();
-    magasin::set("accounts", Value::Array(restants)).map_err(|e| net::texte_io(&e))?;
+    magasin::modifier(|m| {
+        let mut liste = liste_comptes(m);
+        liste.retain(|a| a["uuid"] != uuid.as_str());
+        m.insert("accounts".into(), Value::Array(liste));
+    })
+    .map_err(|e| net::texte_io(&e))?;
+    magasin::oublier_electron(Some(&uuid));
     let c = ctx(&app);
     if c.store.str("activeAccount") == Some(uuid.as_str()) {
         let suivant = c.comptes_de_jeu().first().map(|a| a["uuid"].clone()).unwrap_or(Value::Null);
@@ -231,6 +293,7 @@ pub async fn auth_logout(app: AppHandle, webview: Webview) -> R<()> {
     for k in ["hubToken", "hubProfile", "instancesCache", "newsCache", "accounts", "activeAccount"] {
         magasin::delete(k).map_err(|e| net::texte_io(&e))?;
     }
+    magasin::oublier_electron(None);
     journal::write("comptes", "deconnexion");
     Ok(())
 }

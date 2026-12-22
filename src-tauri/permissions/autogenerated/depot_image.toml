@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-depot-image"
+description = "Enables the depot_image command without any pre-configured scope."
+commands.allow = ["depot_image"]
+
+[[permission]]
+identifier = "deny-depot-image"
+description = "Denies the depot_image command without any pre-configured scope."
+commands.deny = ["depot_image"]

@@ -283,7 +283,7 @@ pub fn launch(java_bin: &Path, cwd: &Path, args: Vec<String>, vigie: bool, rappe
     c.args(&args).current_dir(cwd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     // Hors vigie, l'environnement du joueur passe tel quel, comme avant.
     if vigie {
-        c.env_clear().envs(game_env(std::env::vars()));
+        c.env_clear().envs(game_env(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))));
     }
     // Pas de fenetre de console derriere le jeu ; sa propre fenetre n'en depend pas.
     #[cfg(windows)]

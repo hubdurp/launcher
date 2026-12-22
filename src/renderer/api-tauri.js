@@ -141,7 +141,8 @@
     const [commande, noms] = porte;
     const args = {};
     noms.forEach((n, k) => { if (valeurs[k] !== undefined && valeurs[k] !== null) args[n] = valeurs[k]; });
-    return T.invoke(commande, args);
+    // Rust rejette une chaine nue, ipcRenderer une Error : l'interface lit `ex.message`.
+    return T.invoke(commande, args).catch((e) => { throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : (e?.message || String(e))); });
   }
 
   // `ipcRenderer.send` : sans reponse attendue, une erreur ne doit pas remonter en rejet non traite.
@@ -300,6 +301,20 @@
   const chemins = new WeakMap();
   let transfert = null;
   let survole = null;
+  const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+  const typeDe = (c) => TYPES[String(c.split('.').pop()).toLowerCase()] || '';
+  /** Une image deposee est lue par le processus natif : une conversation en a besoin, pas seulement du chemin. */
+  const remplir = async (liste) => {
+    const t = new DataTransfer();
+    for (const c of liste || []) {
+      const type = typeDe(c);
+      const octets = type ? await T.invoke('depot_image', { chemin: c }).catch(() => null) : null;
+      const f = new File(octets ? [octets] : [], c.split(/[\\/]/).pop(), { type });
+      chemins.set(f, c);
+      t.items.add(f);
+    }
+    return t;
+  };
   const elementEn = (x, y) => document.elementFromPoint(x / devicePixelRatio, y / devicePixelRatio) || document.body;
   const rejouer = (type, cible, x, y) => {
     cible.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfert, clientX: x / devicePixelRatio, clientY: y / devicePixelRatio }));
@@ -308,7 +323,7 @@
     if (etat === 'enter') {
       transfert = new DataTransfer();
       for (const c of liste || []) {
-        const f = new File([], c.split(/[\\/]/).pop());
+        const f = new File([], c.split(/[\\/]/).pop(), { type: typeDe(c) });
         chemins.set(f, c);
         transfert.items.add(f);
       }
@@ -324,7 +339,9 @@
       return;
     }
     if (etat === 'leave') { if (survole) rejouer('dragleave', survole, 0, 0); transfert = null; survole = null; return; }
-    if (etat === 'drop') { rejouer('drop', elementEn(x, y), x, y); transfert = null; survole = null; }
+    if (etat === 'drop') {
+      remplir(liste).then((t) => { transfert = t; rejouer('drop', elementEn(x, y), x, y); transfert = null; survole = null; });
+    }
   });
 
   // Non modifiable par la page, comme l'objet pose par contextBridge.
@@ -345,6 +362,12 @@
     }
     return false;
   };
+  // Electron n'avait pas de menu du clic droit ; celui d'Edge ne garde de sens que sur un texte.
+  addEventListener('contextmenu', (e) => {
+    if (!e.target?.closest?.('input, textarea, [contenteditable]') && !String(getSelection() || '')) e.preventDefault();
+  });
+  // Permission accordee d'office par le processus natif ; sans cette demande, WebView2 la laisse en attente.
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
   addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !region(e.target)) return;
     if (e.detail === 2) envoyer('window:toggleMaximize');

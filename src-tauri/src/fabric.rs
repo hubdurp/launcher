@@ -40,7 +40,7 @@ pub fn maven_path(name: &str) -> String {
 }
 
 async fn fetch_sha1(url: &str) -> Option<String> {
-    let res = net::client().get(format!("{url}.sha1")).send().await.ok()?;
+    let res = net::client().get(format!("{url}.sha1")).timeout(std::time::Duration::from_secs(60)).send().await.ok()?;
     if !res.status().is_success() {
         return None;
     }

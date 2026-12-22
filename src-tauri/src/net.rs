@@ -187,9 +187,13 @@ pub async fn get_json(url: &str) -> Result<Value, String> {
 
 /// Les erreurs de reqwest gardent les mots que le guide reconnait (timeout, network...).
 pub fn texte_reqwest(e: &reqwest::Error) -> String {
+    use std::error::Error;
+    // Connexion coupee pendant la reponse : reqwest la range dans « decode »,
+    // comme un JSON faux, dont seule la source differe.
+    let coupee = e.is_decode() && e.source().is_some_and(|s| !s.is::<serde_json::Error>());
     if e.is_timeout() {
         "timeout".into()
-    } else if e.is_connect() {
+    } else if e.is_connect() || e.is_request() || e.is_body() || coupee {
         format!("fetch failed (network : {e})")
     } else {
         e.to_string()
@@ -252,10 +256,13 @@ pub async fn download(url: &str, dest: &Path, o: Options) -> Result<bool, Erreur
     while attempt <= o.retries as i64 {
         let mut keep = false;
         let nom = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let r = tentative(url, &tmp, &meta, &nom, &o, hashed, &mut validator, reconnexions, &mut keep).await;
+        // Un antivirus peut tenir le fichier : ce refus compte comme un essai rate.
+        let r = match tentative(url, &tmp, &meta, &nom, &o, hashed, &mut validator, reconnexions, &mut keep).await {
+            Ok(()) => replace_file(&tmp, dest).await,
+            e => e,
+        };
         match r {
             Ok(()) => {
-                replace_file(&tmp, dest).await?;
                 let _ = tokio::fs::remove_file(&meta).await;
                 if let Some(t) = &o.track {
                     t.end();
@@ -403,12 +410,16 @@ async fn tentative(
     let mut fenetre: Vec<(Instant, u64)> = Vec::new();
     let mut debut = Instant::now();
     let mut recus: u64 = 0;
+    // Dernier octet recu : garde hors de la boucle, sinon le tic d'une seconde
+    // rearmerait le delai a chaque tour et une connexion muette durerait sans fin.
+    let mut dernier = tokio::time::Instant::now();
     let mut tic = tokio::time::interval(Duration::from_secs(1));
+    tic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tic.tick().await;
     let surveiller = reconnexions < SLOW_RECONNECTS;
     loop {
         tokio::select! {
-            morceau = tokio::time::timeout(stall, res.chunk()) => {
+            morceau = tokio::time::timeout_at(dernier + stall, res.chunk()) => {
                 let morceau = match morceau {
                     Err(_) => return Err(Erreur::new("connexion sans reponse")),
                     Ok(Err(e)) => return Err(Erreur::new(texte_reqwest(&e))),
@@ -420,14 +431,21 @@ async fn tentative(
                 recus += n;
                 fenetre.push((Instant::now(), n));
                 // Pause, puis limite de vitesse : la meme file pour tous les telechargements.
+                let pause = en_pause();
                 attendre_reprise().await?;
+                // Une pause n'est pas une lenteur du reseau : la mesure repart de zero.
+                if pause { debut = Instant::now(); fenetre.clear(); }
                 prendre(n).await;
                 out.write_all(&morceau).await?;
+                dernier = tokio::time::Instant::now();
             }
-            _ = tic.tick(), if surveiller => {
+            _ = tic.tick() => {
+                // Annulation lue ici aussi : aucun octet n'arrivera peut-etre plus.
+                if downloads_cancelled() { attendre_reprise().await?; }
                 let t = Instant::now();
                 fenetre.retain(|(at, _)| t.duration_since(*at).as_millis() <= SLOW_WINDOW_MS);
-                if en_pause() { debut = t; fenetre.clear(); continue; }
+                if en_pause() { debut = t; dernier = tokio::time::Instant::now(); fenetre.clear(); continue; }
+                if !surveiller { continue; }
                 if t.duration_since(debut).as_millis() < SLOW_WINDOW_MS { continue; }
                 // Un petit reste finit plus vite tel quel qu'avec une nouvelle connexion.
                 if attendu == 0 || attendu.saturating_sub(recus) < SLOW_MIN_LEFT { continue; }
@@ -767,8 +785,11 @@ mod tests {
         let b = banc(d.clone(), vec![Mode::Fige(1000)]).await;
         let f = dossier("fige").join("f.bin");
         let mut o = options(sha1(&d), 1);
-        o.stall_ms = 1500;
+        // Plus long que le tic d'une seconde : le delai ne doit pas etre rearme par lui.
+        o.stall_ms = 2500;
+        let t = Instant::now();
         assert!(download(&b.url, &f, o).await.unwrap());
+        assert!(t.elapsed().as_secs() < 10, "la garde de silence a mis {:?}", t.elapsed());
         assert_eq!(b.ranges.lock().unwrap().len(), 2);
     }
 

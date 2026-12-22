@@ -218,18 +218,30 @@ async fn sha512_de(f: &Path) -> std::io::Result<Vec<u8>> {
 /* ------------------------------------------------------ mise a jour launcher */
 
 fn dossier_attente() -> PathBuf {
-    crate::paths::root_dir().join("maj")
+    // Hors du dossier de jeu : le joueur peut deplacer celui-ci pendant qu'une version attend.
+    crate::magasin::fichier_store().with_file_name("maj")
 }
 
-/// Telecharge l'installateur, verifie l'empreinte puis la signature. Rend `Ok`
-/// aussi quand l'installateur est refuse : l'etat repasse alors a `idle`.
-async fn telecharger(app: &AppHandle, d: Derniere) {
+/// Passe a « downloading » avant de lancer la tache : l'interface lit l'etat
+/// aussitot, et deux verifications proches ne telechargent pas deux fois.
+fn commencer(app: &AppHandle, d: &Derniere) -> bool {
+    static DEBUT: Mutex<()> = Mutex::new(());
+    let _g = DEBUT.lock().unwrap();
+    if etat()["state"] == "downloading" {
+        return false;
+    }
     // Le nouvel installateur remplace l'ancien sur le disque : la verification de
     // l'ancien ne vaut plus rien. Sans cela, une fermeture du launcher entre la fin
     // du telechargement et la fin de la verification installerait un fichier non verifie.
     VERIFIEE.store(false, Ordering::SeqCst);
     *PRETE.lock().unwrap() = None;
     set_update(app, json!({ "state": "downloading", "version": d.version, "percent": 0, "notes": d.notes }));
+    true
+}
+
+/// Telecharge l'installateur, verifie l'empreinte puis la signature. Rend `Ok`
+/// aussi quand l'installateur est refuse : l'etat repasse alors a `idle`.
+async fn telecharger(app: &AppHandle, d: Derniere) {
     let res = telecharger_fichier(app, &d).await;
     match res {
         Err(e) => {
@@ -273,7 +285,8 @@ async fn telecharger_fichier(app: &AppHandle, d: &Derniere) -> R<PathBuf> {
     let mut f = tokio::fs::File::create(&tmp).await.map_err(|e| net::texte_io(&e))?;
     let (mut recu, mut dernier, mut h) = (0u64, -1i64, Sha512::new());
     let mut flot = res.bytes_stream();
-    while let Some(m) = flot.next().await {
+    // Une connexion muette laisserait l'etat sur « downloading » jusqu'a la fermeture.
+    while let Some(m) = tokio::time::timeout(Duration::from_secs(60), flot.next()).await.map_err(|_| "connexion sans reponse".to_string())? {
         let m = m.map_err(|e| net::texte_reqwest(&e))?;
         h.update(&m);
         f.write_all(&m).await.map_err(|e| net::texte_io(&e))?;
@@ -314,8 +327,10 @@ async fn chercher(app: &AppHandle) -> R<bool> {
     if e["state"] == "ready" && e["version"] == d.version.as_str() {
         return Ok(true);
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { telecharger(&app, d).await });
+    if commencer(app, &d) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { telecharger(&app, d).await });
+    }
     Ok(true)
 }
 
@@ -374,6 +389,14 @@ pub fn installer(app: &AppHandle) -> R<bool> {
     // orphelin de son launcher : on attend qu'il soit ferme.
     if crate::partie::EN_COURS.lock().unwrap().is_some() {
         return Err("Fermez le jeu avant de redémarrer le launcher".into());
+    }
+    // Fichier retire entre-temps (antivirus, menage) : quitter fermerait le launcher sans le rouvrir.
+    if !FICHIER_PRET.lock().unwrap().as_ref().is_some_and(|f| f.exists()) {
+        VERIFIEE.store(false, Ordering::SeqCst);
+        *PRETE.lock().unwrap() = None;
+        set_update(app, json!({ "state": "idle" }));
+        verifier_en_fond(app);
+        return Err("La mise à jour doit être retéléchargée".into());
     }
     INSTALLER_AVEC_RELANCE.store(true, Ordering::SeqCst);
     let app = app.clone();
