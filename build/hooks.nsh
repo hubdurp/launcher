@@ -11,6 +11,23 @@
 
 !include LogicLib.nsh
 
+; Tutoiement, comme dans le launcher. Les textes d'origine de NSIS vouvoient ; une
+; definition deja posee l'emporte sur la leur. Ceux de Tauri sont dans French.nsh.
+!define MUI_TEXT_WELCOME_INFO_TEXT "Tu vas installer $(^NameDA) sur ton ordinateur.$\r$\n$\r$\nClique sur Suivant pour continuer."
+!define MUI_TEXT_DIRECTORY_TITLE "Dossier d'installation"
+!define MUI_TEXT_DIRECTORY_SUBTITLE "Choisis le dossier où installer $(^NameDA)."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(^NameDA) sera installé dans le dossier ci-dessous. Clique sur Parcourir pour en choisir un autre, puis sur Installer."
+!define MUI_TEXT_INSTALLING_SUBTITLE "$(^NameDA) s'installe."
+!define MUI_TEXT_FINISH_INFO_TEXT "$(^NameDA) est installé.$\r$\n$\r$\nClique sur Fermer pour terminer."
+!define MUI_TEXT_FINISH_INFO_REBOOT "Redémarre ton ordinateur pour terminer l'installation de $(^NameDA). Redémarrer maintenant ?"
+!define MUI_TEXT_STARTMENU_TITLE "Menu Démarrer"
+!define MUI_TEXT_STARTMENU_SUBTITLE "Choisis un dossier du menu Démarrer pour les raccourcis."
+!define MUI_INNERTEXT_STARTMENU_TOP "Choisis un dossier du menu Démarrer, ou entre un nom pour en créer un."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(^NameDA) sera désinstallé de ton ordinateur. Clique sur Désinstaller pour continuer."
+!define MUI_UNTEXT_CONFIRM_SUBTITLE "Supprimer $(^NameDA) de ton ordinateur."
+!define MUI_UNTEXT_UNINSTALLING_SUBTITLE "$(^NameDA) se désinstalle."
+FileErrorText "Le fichier suivant n'a pas pu être écrit :$\r$\n$\r$\n$0$\r$\n$\r$\nClique sur Abandonner pour arrêter, Réessayer pour recommencer ou Ignorer pour passer ce fichier." "Le fichier suivant n'a pas pu être écrit :$\r$\n$\r$\n$0$\r$\n$\r$\nClique sur Réessayer pour recommencer ou Annuler pour arrêter."
+
 ; Ce fichier est inclus avant les definitions du gabarit : ${PRODUCTNAME} n'existe
 ; pas encore hors d'une macro.
 !define ANCIEN_NOM "Launcher - Hub du RP"
@@ -116,7 +133,7 @@ FunctionEnd
     ${EndIf}
     ${If} $R0 == ""
     ${OrIf} $R0 == "0.0.0.0"
-      !insertmacro ABANDONNER "WebView2 absent" "Microsoft Edge WebView2 n'a pas pu être installé. Vérifiez votre connexion puis relancez l'installation."
+      !insertmacro ABANDONNER "WebView2 absent" "Microsoft Edge WebView2 n'a pas pu être installé. Vérifie ta connexion, puis relance l'installation."
     ${EndIf}
     ; Le nouvel exe est ecrit une premiere fois a cote : disque plein ou antivirus
     ; se voient ici, pendant que l'ancien launcher est encore entier.
@@ -125,7 +142,7 @@ FunctionEnd
     File "/oname=$PLUGINSDIR\nouveau.exe" "${MAINBINARYSRCPATH}"
     ${If} ${Errors}
     ${OrIfNot} ${FileExists} "$PLUGINSDIR\nouveau.exe"
-      !insertmacro ABANDONNER "nouvel exe non ecrit" "Le launcher n'a pas pu être écrit sur le disque. Libérez de l'espace ou vérifiez votre antivirus, puis relancez l'installation."
+      !insertmacro ABANDONNER "nouvel exe non ecrit" "Le launcher n'a pas pu être écrit sur le disque. Libère de l'espace ou vérifie ton antivirus, puis relance l'installation."
     ${EndIf}
     ; Les raccourcis existants sont reecrits plus bas : ceux que le joueur a retires ne reviennent pas.
     StrCpy $NoShortcutMode 1
@@ -154,7 +171,7 @@ FunctionEnd
     SetOutPath $INSTDIR
 
     ${If} $ancienCode != 0
-      !insertmacro ABANDONNER "ancien launcher garde" "L'ancienne version n'a pas pu être retirée. Fermez le launcher puis relancez l'installation."
+      !insertmacro ABANDONNER "ancien launcher garde" "L'ancienne version n'a pas pu être retirée. Ferme le launcher, puis relance l'installation."
     ${EndIf}
   ${EndIf}
 !macroend

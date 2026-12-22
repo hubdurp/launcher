@@ -3,6 +3,9 @@
     "version": "0.3.0",
     "date": "2026-12-22",
     "items": [
+      "Le launcher a un nouveau design, de la connexion à la page de chaque serveur.",
+      "Ton dernier serveur s’affiche en grand dans la bibliothèque, avec le bouton Jouer.",
+      "Tu peux agrandir le texte dans les paramètres, à la page Apparence.",
       "Le téléchargement du launcher passe de 117 à 5 Mo.",
       "Un téléchargement qui ne reçoit plus rien repart tout seul.",
       "Tes comptes, tes réglages et tes mondes restent en place."

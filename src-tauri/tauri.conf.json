@@ -25,6 +25,7 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["French"],
+        "customLanguageFiles": { "French": "../build/French.nsh" },
         "installerIcon": "../build/icon.ico",
         "sidebarImage": "../build/installerSidebar.bmp",
         "headerImage": "../build/installerHeader.bmp",
