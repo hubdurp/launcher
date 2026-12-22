@@ -962,16 +962,35 @@ async function verifierInstallateur(info) {
 }
 
 /**
- * Version pont : l'installateur publie est celui de la nouvelle base (NSIS). Il
- * s'installe en silence par-dessus (/UPDATE) et relance le launcher (/R) ; les
- * arguments d'electron-updater (--updated, --force-run) ne lui disent rien.
+ * Preferences gardees par la page (theme, favoris, tri, alertes) : la nouvelle
+ * base les lit dans interface.json, son moteur ne voyant pas ce stockage.
  */
-function installerEtQuitter() {
+async function exporterInterface() {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return;
+  try {
+    const lu = await win.webContents.executeJavaScript('JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith("hub"))))');
+    const cles = JSON.parse(lu);
+    if (!Object.keys(cles).length) return;
+    const f = path.join(app.getPath('userData'), 'interface.json');
+    await fsp.writeFile(`${f}.tmp`, JSON.stringify(cles));
+    await fsp.rename(`${f}.tmp`, f);
+  } catch (err) { journal.write('maj', `preferences de l'interface non copiees : ${err.message}`); }
+}
+// Aussi en cours de route : la mise a jour peut s'installer a la fermeture, sans repasser ici.
+setInterval(exporterInterface, 60 * 1000).unref();
+
+/**
+ * Version pont : l'installateur publie est celui de la nouvelle base (NSIS). Il
+ * s'installe en silence et relance le launcher (/R). Pas de /UPDATE : il ferait
+ * sauter l'installation de WebView2, sans quoi le nouveau launcher ne s'ouvre pas.
+ */
+async function installerEtQuitter() {
+  await exporterInterface();
   quitter = true;
   if (!majFichier) { autoUpdater.quitAndInstall(true, true); return; }
   // Sinon electron-updater lance un second installateur a la fermeture.
   autoUpdater.autoInstallOnAppQuit = false;
-  const p = require('node:child_process').spawn(majFichier, ['/S', '/UPDATE', '/R'], { detached: true, stdio: 'ignore' });
+  const p = require('node:child_process').spawn(majFichier, ['/S', '/NS', '/R'], { detached: true, stdio: 'ignore' });
   p.unref();
   journal.write('maj', 'installateur lance, fermeture du launcher');
   setTimeout(() => app.quit(), 300);
