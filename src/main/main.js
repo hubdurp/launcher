@@ -731,7 +731,11 @@ async function createWindow() {
 
 // Meme identifiant que les raccourcis crees par l'installateur : Windows
 // regroupe ainsi la fenetre avec le raccourci epingle, sous la bonne icone.
-if (process.platform === 'win32') app.setAppUserModelId('fr.hubdurp.launcher');
+// Un lancement de developpement (electron.exe nu) prend un autre identifiant :
+// sinon Windows rattache le raccourci epingle a electron.exe, nom et icone compris.
+if (process.platform === 'win32') {
+  app.setAppUserModelId(app.isPackaged ? 'fr.hubdurp.launcher' : 'fr.hubdurp.launcher.dev');
+}
 
 /*
  * Permissions web : l'interface n'a besoin que des notifications (et de l'ecriture
@@ -744,12 +748,28 @@ function brancherPermissions() {
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => PERMISSIONS.has(permission));
 }
 
+/**
+ * Menu Demarrer : le raccourci a pu disparaitre pendant une mise a jour, et le
+ * joueur ne trouve plus le launcher. Repose seulement s'il manque, et seulement
+ * par un launcher installe : une copie d'essai ne doit pas s'y inscrire.
+ */
+function retablirRaccourci() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const nom = path.basename(process.execPath, '.exe');
+  if (!fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${nom}.exe`))) return;
+  const lien = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${nom}.lnk`);
+  if (fs.existsSync(lien)) return;
+  const ok = shell.writeShortcutLink(lien, 'create', { target: process.execPath, cwd: path.dirname(process.execPath), description: 'Launcher Minecraft Fabric du Hub du RP', icon: themedIcon(), iconIndex: 0, appUserModelId: 'fr.hubdurp.launcher' });
+  journal.write('info', `raccourci du menu Demarrer absent : ${ok ? 'repose' : 'non repose'}`);
+}
+
 app.whenReady().then(async () => {
   if (!verrou) return;
   brancherPermissions();
   journal.open(path.join(rootDir(APP_ID), 'logs'));
   modrinth.setVersion(app.getVersion());
   journal.write('info', `launcher ${app.getVersion()}, ${os.type()} ${os.release()}, ${Math.round(os.totalmem() / 1024 ** 3)} Go`);
+  try { retablirRaccourci(); } catch (err) { journal.write('info', `raccourci du menu Demarrer : ${err.message}`); }
   const fin = journal.temps('ouverture de la fenetre');
   await createWindow();
   fin();
@@ -941,6 +961,8 @@ MCowBQYDK2VwAyEAMl5mLLfLCd0nI/78iNVGqgXSK79u27QWJgJgrBfo+PQ=
 -----END PUBLIC KEY-----`;
 const FLUX_MAJ = 'https://hubdurp.fr/dl/launcher';
 let majVerifiee = false;
+// Installateur telecharge et verifie : la version suivante n'est plus un launcher Electron.
+let majFichier = null;
 async function verifierInstallateur(info) {
   const fichier = info?.downloadedFile;
   const nom = info?.files?.[0]?.url;
@@ -953,6 +975,42 @@ async function verifierInstallateur(info) {
   const message = Buffer.from(`hubrp-maj:${info.version}:${empreinte.digest('base64')}`);
   const cle = require('node:crypto').createPublicKey(CLE_MAJ);
   if (!require('node:crypto').verify(null, message, cle, signature)) throw new Error('signature invalide');
+}
+
+/**
+ * Preferences gardees par la page (theme, favoris, tri, alertes) : la nouvelle
+ * base les lit dans interface.json, son moteur ne voyant pas ce stockage.
+ */
+async function exporterInterface() {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return;
+  try {
+    const lu = await win.webContents.executeJavaScript('JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith("hub"))))');
+    const cles = JSON.parse(lu);
+    if (!Object.keys(cles).length) return;
+    const f = path.join(app.getPath('userData'), 'interface.json');
+    await fsp.writeFile(`${f}.tmp`, JSON.stringify(cles));
+    await fsp.rename(`${f}.tmp`, f);
+  } catch (err) { journal.write('maj', `preferences de l'interface non copiees : ${err.message}`); }
+}
+// Aussi en cours de route : la mise a jour peut s'installer a la fermeture, sans repasser ici.
+setInterval(exporterInterface, 60 * 1000).unref();
+
+/**
+ * Version pont : l'installateur publie est celui de la nouvelle base (NSIS). Il
+ * s'installe en silence et relance le launcher (/R). Pas de /UPDATE : il ferait
+ * sauter l'installation de WebView2, sans quoi le nouveau launcher ne s'ouvre pas.
+ * --updated et --force-run sont les memes demandes pour un installateur Electron.
+ */
+async function installerEtQuitter() {
+  await exporterInterface();
+  quitter = true;
+  if (!majFichier) { autoUpdater.quitAndInstall(true, true); return; }
+  // Sinon electron-updater lance un second installateur a la fermeture.
+  autoUpdater.autoInstallOnAppQuit = false;
+  const p = require('node:child_process').spawn(majFichier, ['/S', '/NS', '/R', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
+  p.unref();
+  journal.write('maj', 'installateur lance, fermeture du launcher');
+  setTimeout(() => app.quit(), 300);
 }
 
 function setupUpdates() {
@@ -989,6 +1047,7 @@ function setupUpdates() {
       return;
     }
     majVerifiee = true;
+    majFichier = info.downloadedFile;
     autoUpdater.autoInstallOnAppQuit = store.get('autoUpdate', true) !== false;
     journal.write('maj', `version ${info.version} verifiee`);
     setUpdate({ state: 'ready', version: info.version, notes: releaseNotes(info).length ? releaseNotes(info) : updateState.notes || [] });
@@ -1297,7 +1356,7 @@ ipcMain.handle('update:install', () => {
   // orphelin de son launcher : on attend qu'il soit ferme.
   if (running) throw new Error('Fermez le jeu avant de redémarrer le launcher');
   // Installation silencieuse puis relance : le joueur ne voit qu'un redemarrage.
-  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  setImmediate(installerEtQuitter);
   return true;
 });
 
@@ -2109,7 +2168,7 @@ async function playInstance(opts) {
     // tout de suite. Apres un plantage, le joueur doit d'abord lire ce qui s'est passe.
     if (!result.crash && result.code === 0 && updateState.state === 'ready' && majVerifiee && reglages().autoUpdate) {
       journal.write('maj', `installation de ${updateState.version} a la sortie du jeu`);
-      setTimeout(() => { if (!running && !activity) { quitter = true; autoUpdater.quitAndInstall(true, true); } }, 4000);
+      setTimeout(() => { if (!running && !activity) { installerEtQuitter(); } }, 4000);
     }
   });
 
