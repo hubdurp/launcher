@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-instances-playing"
+description = "Enables the instances_playing command without any pre-configured scope."
+commands.allow = ["instances_playing"]
+
+[[permission]]
+identifier = "deny-instances-playing"
+description = "Denies the instances_playing command without any pre-configured scope."
+commands.deny = ["instances_playing"]

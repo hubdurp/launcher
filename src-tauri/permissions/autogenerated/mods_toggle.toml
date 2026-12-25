@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mods-toggle"
+description = "Enables the mods_toggle command without any pre-configured scope."
+commands.allow = ["mods_toggle"]
+
+[[permission]]
+identifier = "deny-mods-toggle"
+description = "Denies the mods_toggle command without any pre-configured scope."
+commands.deny = ["mods_toggle"]

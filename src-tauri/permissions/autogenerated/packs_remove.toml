@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-packs-remove"
+description = "Enables the packs_remove command without any pre-configured scope."
+commands.allow = ["packs_remove"]
+
+[[permission]]
+identifier = "deny-packs-remove"
+description = "Denies the packs_remove command without any pre-configured scope."
+commands.deny = ["packs_remove"]

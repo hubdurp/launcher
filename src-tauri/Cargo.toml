@@ -1,0 +1,68 @@
+[package]
+name = "launcher-hub-du-rp"
+version = "0.3.1"
+description = "Launcher Minecraft Fabric du Hub du RP"
+license = "GPL-3.0-only"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["image-ico", "image-png", "tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha1 = "0.10"
+base64 = "0.22"
+aes-gcm = "0.10"
+percent-encoding = "2"
+regex = "1"
+url = "2"
+sha2 = "0.10"
+hex = "0.4"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time", "net", "process"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "http2"] }
+futures-util = "0.3"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+trash = "5"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+rand = "0.8"
+ed25519-dalek = "2"
+tauri-plugin-clipboard-manager = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Memory",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Shell",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+  "Win32_Storage_FileSystem",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+# Trousseau de la session (GNOME Keyring, KWallet), en Rust pur : rien a installer chez le joueur.
+keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
+zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }
+
+[profile.release]
+# Taille de l'installateur : c'est une des raisons du passage a Tauri.
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+

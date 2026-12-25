@@ -1,6 +1,8 @@
 'use strict';
 const api = window.launcher;
 const $ = (id) => document.getElementById(id);
+// L'interface est la meme partout : seuls quelques libelles nomment le systeme.
+const WINDOWS = /Windows/.test(navigator.userAgent);
 
 let state = null;
 let selected = null;
@@ -53,10 +55,13 @@ async function init() {
     if (!$('viewLogin').hidden) {
       $('pairingWait').hidden = false;
       $('btnDiscord').disabled = true;
+      // Le bouton Discord s'efface : le clavier reprend sur ce qui reste a faire.
+      $(mode === 'code' ? 'btnCancelPairing' : 'btnUseCode').focus();
       if (mode === 'code') {
         $('pairingCode').hidden = false;
         $('codeValue').textContent = code;
-        $('codeUrl').textContent = `à saisir sur ${url}`;
+        $('codeUrl').textContent = `À saisir sur ${url}`;
+        ajouterCopie($('pairingCode'), code);
         $('btnUseCode').hidden = true;
       }
       return;
@@ -163,6 +168,8 @@ async function init() {
   $('btnHubSite').onclick = () => api.openExternal(state.hubSite);
   $('btnHubDiscord').onclick = () => api.openExternal(state.hubDiscord);
   $('btnPlay').onclick = jouer;
+  $('progressPause').onclick = basculerPause;
+  $('progressCancel').onclick = (e) => annulerInstall(e.currentTarget);
   setupInstanceMenu();
   setupStructure();
 
@@ -183,6 +190,7 @@ async function init() {
     if (e.key === 'Escape' && !$('whatsNew').hidden) { closeWhatsNew(); return; }
     if (e.key === 'Escape' && !$('logs').hidden) { closeLogs(); return; }
     if (e.key === 'Escape' && !$('reader').hidden) { closeReader(); return; }
+    if (e.key === 'Escape' && !$('mods').hidden && !$('mods').classList.contains('inline')) { closeMods(); return; }
     if (e.key === 'Escape' && settingsOpen) toggleSettings(false);
     if (e.key === 'F11') { e.preventDefault(); api.toggleFullScreen(); }
   });
@@ -196,10 +204,14 @@ async function init() {
     renderActivity();
   }).catch(() => {});
   api.onAuthCode(({ code, url }) => {
+    const adresse = url.replace(/^https?:\/\//, '');
     $('msPairing').hidden = false;
     $('msCodeValue').textContent = code;
-    $('msCodeUrl').textContent = `à saisir sur ${url.replace(/^https?:\/\//, '')}`;
+    $('msCodeUrl').textContent = `À saisir sur ${adresse}`;
+    ajouterCopie($('msPairing').querySelector('.code-box'), code);
     noteCompte('Page Microsoft ouverte dans ton navigateur.');
+    ms = { ...ms, code, url: adresse };
+    majMicrosoft();
   });
 
   // L'accueil du HUB ouvre toujours le launcher : de la, un clic mene au serveur.
@@ -259,7 +271,9 @@ let lastServer = null;
  * Liste des serveurs : vignette, nom, et sous le nom ce qui decide d'un clic,
  * le nombre de joueurs connectes avant tout.
  */
-function renderRail() {
+function renderRail() { gardantFocus(document.querySelector('.rail-lists'), dessinerRail); }
+
+function dessinerRail() {
   const list = $('instanceList');
   const favList = $('favList');
   list.replaceChildren();
@@ -363,6 +377,22 @@ async function refreshCounts() {
   // Les cartes de l'accueil affichent aussi les joueurs en ligne.
   if (!selected && !$('home').hidden && !settingsOpen) renderHome();
   countsTimer = setTimeout(refreshCounts, 60000);
+}
+
+/**
+ * Redessine un bloc sans faire perdre sa place au clavier : l'element actif est
+ * retrouve par ce qui l'identifie (id, serveur, action), pas par sa position.
+ */
+function gardantFocus(boite, dessiner) {
+  const actif = document.activeElement;
+  if (!boite || !actif || actif === document.body || !boite.contains(actif)) { dessiner(); return; }
+  const porteur = actif.closest('[data-id]');
+  const cle = ['a', 'qa', 'f', 'v', 's', 'p'].find((k) => actif.dataset[k] !== undefined);
+  const selecteur = actif.id ? `#${CSS.escape(actif.id)}`
+    : `${porteur && porteur !== actif ? `[data-id="${CSS.escape(porteur.dataset.id)}"] ` : ''}${cle ? `[data-${cle}="${CSS.escape(actif.dataset[cle])}"]`
+      : porteur === actif ? `[data-id="${CSS.escape(actif.dataset.id)}"]` : actif.classList.contains('carte-lien') ? '.carte-lien' : actif.tagName.toLowerCase()}`;
+  dessiner();
+  if (!boite.contains(document.activeElement)) boite.querySelector(selecteur)?.focus({ preventScroll: true });
 }
 
 const connectes = (n) => `${n.toLocaleString('fr-FR')} en ligne`;
@@ -692,6 +722,7 @@ function openInstanceMenu() {
   $('instanceMenu').classList.remove('importing');
   $('instanceMenu').hidden = false;
   $('btnInstance').setAttribute('aria-expanded', 'true');
+  $('instanceMenu').querySelector('[role="menuitem"]:not([hidden]):not(:disabled)')?.focus({ preventScroll: true });
 }
 
 /**
@@ -742,6 +773,7 @@ async function openImport() {
 }
 
 function closeInstanceMenu() {
+  if (!$('instanceMenu').hidden && $('instanceMenu').contains(document.activeElement)) $('btnInstance').focus();
   $('instanceMenu').hidden = true;
   $('btnInstance').setAttribute('aria-expanded', 'false');
 }
@@ -1193,6 +1225,7 @@ function renderSession() {
   $('btnAccount').hidden = !on;
   $('btnSearch').hidden = !on;
   $('btnBell').hidden = !on;
+  $('btnDrawer').hidden = !on;
   if (!on) { closeDrawer(); closePalette(); return; }
 
   renderProfile();
@@ -1231,18 +1264,23 @@ function renderAccountList() {
     const nom = document.createElement('strong');
     nom.textContent = compte.username;
     const kind = document.createElement('small');
-    kind.textContent = compte.needsLogin ? 'Session à renouveler' : TYPES[compte.type] || compte.type;
+    kind.textContent = compte.needsLogin ? 'Session à renouveler' : compte.active ? 'Compte utilisé' : TYPES[compte.type] || compte.type;
     if (compte.needsLogin) kind.className = 'warn';
     id.append(nom, kind);
 
     // Cliquer sur la ligne bascule ; la croix retire. Deux gestes distincts
     // pour ne pas perdre un compte d'un clic malheureux.
     if (!compte.active) {
-      row.style.cursor = 'pointer';
-      row.onclick = async () => {
+      nom.remove();
+      const choisir = document.createElement('button');
+      choisir.className = 'carte-lien';
+      choisir.textContent = compte.username;
+      choisir.setAttribute('aria-label', `Jouer avec ${compte.username}`);
+      choisir.onclick = async () => {
         try { await api.selectAccount(compte.uuid); await recharger(); }
         catch (ex) { alerteCompte(clean(ex.message)); }
       };
+      id.prepend(choisir);
     }
 
     const retirer = document.createElement('button');
@@ -1452,132 +1490,140 @@ function setScene(value) {
   img.src = url[1];
 }
 
-/** Rejoue l'entree en cascade des enfants d'une vue. */
+/**
+ * Entree d'une vue : courte, jouee une seule fois (un rafraichissement ne la
+ * relance pas). Une page entiere repart du haut, et rend sa place au clavier
+ * si ce qui avait le focus vient de disparaitre.
+ */
 function animateIn(el) {
   el.classList.remove('vue-in');
   void el.offsetWidth; // relance l'animation meme si la classe etait deja la
   el.classList.add('vue-in');
+  clearTimeout(el._entree);
+  el._entree = setTimeout(() => el.classList.remove('vue-in'), 700);
+  const scene = el.parentElement;
+  if (!scene?.classList.contains('stage')) return;
+  scene.scrollTo(0, 0);
+  requestAnimationFrame(() => {
+    const actif = document.activeElement;
+    if (fenetreActive() || el.hidden || (actif && actif !== document.body && actif.getClientRects().length)) return;
+    const titre = el.querySelector('h1');
+    if (!titre) return;
+    titre.tabIndex = -1;
+    titre.focus({ preventScroll: true });
+  });
 }
 
 /**
- * Haut de l'accueil : le dernier serveur joue, a un clic, et les dernieres
- * actualites. Le texte de presentation ne reste que pour qui n'a encore ni
- * joue ni recu d'actualite.
+ * Haut de la bibliotheque : une grande image et une seule chose a faire.
+ * Sans compte Minecraft, l'ajouter. Sinon le serveur en cours, le dernier joue,
+ * ou a defaut le premier de la liste.
  */
 function renderNow() {
   const box = $('homeNow');
+  gardantFocus(box, () => dessinerScene(box));
+  renderHomeActus();
+}
+
+/** Serveur mis en avant : celui qui tourne, sinon le dernier joue, sinon le premier. */
+function serveurEnAvant() {
+  const actif = activity && state.instances.find((i) => i.id === activity.id);
+  if (actif) return actif;
+  const lib = orderedInstances();
+  return [...lib].filter((i) => i.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed)[0] || lib[0] || state.instances[0] || null;
+}
+
+function dessinerScene(box) {
+  const i = serveurEnAvant();
+  const compte = sansCompteMinecraft() && state.instances.length > 0;
+  box.hidden = !compte && !i;
   box.replaceChildren();
-  const last = state.instances.filter((i) => i.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
-  const items = feed.items.slice(0, 2);
-  box.hidden = !last && !items.length;
-  $('homeLead').hidden = !box.hidden;
   if (box.hidden) return;
 
-  if (last) {
-    const card = document.createElement('div');
-    card.className = 'resume';
-    const [from, to] = last.gradient || ['#1b2a4a', '#0d1420'];
-    const tint = last.accent || HUB_ACCENT;
-    card.style.setProperty('--card', last.background ? `url(${JSON.stringify(last.background)})` : `linear-gradient(160deg, ${from}, ${to})`);
-    card.style.setProperty('--tint', tint);
-    card.style.setProperty('--on-tint', lisibleSur(tint));
-
-    const open = document.createElement('button');
-    open.className = 'resume-open';
-    open.onclick = () => select(last.id);
-    let mark;
-    if (last.logo) {
-      mark = document.createElement('img');
-      mark.src = last.logo;
-      mark.alt = '';
-    } else {
-      mark = document.createElement('span');
-      mark.className = 'resume-mark';
-      mark.textContent = initials(last.name);
-      mark.style.background = tint;
-      mark.style.color = lisibleSur(tint);
-    }
-    const text = document.createElement('span');
-    text.className = 'resume-text';
-    const kicker = document.createElement('span');
-    kicker.className = 'resume-kicker';
-    const ici = activity?.id === last.id && activity.phase !== 'done';
-    kicker.textContent = ici ? (activity.phase === 'playing' ? 'En jeu' : 'En préparation') : 'Reprendre';
-    const name = document.createElement('span');
-    name.className = 'resume-name';
-    name.textContent = last.name;
-    const sub = document.createElement('span');
-    sub.className = 'resume-sub';
-    const jour = quand(last.lastPlayed);
-    sub.textContent = [`Dernière partie ${/^\d/.test(jour) ? `le ${jour}` : jour}`, tempsDeJeu(last.playtime)].filter(Boolean).join(' · ');
-    text.append(kicker, name, sub);
-    open.append(mark, text);
-    open.setAttribute('aria-label', `Ouvrir ${last.name}`);
-    card.append(open);
-
-    // Un clic et la partie part : la page du serveur s'ouvre et montre l'avancement.
-    if (!activity || activity.phase === 'done') {
-      const go = document.createElement('button');
-      go.className = 'resume-play';
-      go.textContent = bloquee(last) ? 'Ouvrir' : last.installed ? '\u25B6 Jouer' : 'Installer';
-      go.onclick = async () => { await select(last.id); if (!bloquee(last)) jouer(); };
-      card.append(go);
-    }
-    box.append(card);
+  const scene = document.createElement('section');
+  scene.className = 'scene';
+  if (compte) {
+    scene.classList.add('scene-compte');
+    scene.style.setProperty('--banner', 'url("img/hub-fond.webp")');
+    scene.innerHTML = `<div class="scene-corps"><h2 class="scene-titre">Ajoute ton compte Minecraft</h2><div class="scene-ms">${blocMicrosoft()}</div></div>`;
+    brancherMicrosoft(scene);
+    box.append(scene);
+    return;
   }
 
-  if (items.length) {
-    const seen = seenNews();
-    const col = document.createElement('div');
-    col.className = 'now-news';
-    for (const item of items) {
-      const b = document.createElement('button');
-      b.className = 'now-item';
-      b.onclick = () => openReader(item);
-      const meta = newsMeta(item);
-      if (isNew(item, seen)) {
-        const neuf = document.createElement('span');
-        neuf.className = 'now-new';
-        neuf.textContent = ' · Nouveau';
-        meta.append(neuf);
-      }
-      const t = document.createElement('span');
-      t.className = 'now-title';
-      t.textContent = item.title;
-      b.append(meta, t);
-      col.append(b);
-    }
-    box.append(col);
-  }
+  habiller(scene, i, '--banner');
+  scene.dataset.id = i.id;
+  const ici = activity?.id === i.id && activity.phase !== 'done' ? activity.phase : null;
+  const b = boutonCarte(i);
+  const live = enLigne(i);
+  const jour = i.lastPlayed ? quand(i.lastPlayed) : '';
+  const infos = [
+    live ? `<span class="live">${esc(live)}</span>` : i.server?.host && counts.get(i.id) === null ? '<span class="live non">Serveur hors ligne</span>' : '',
+    i.status?.label ? `<span>${esc(i.status.label)}</span>` : '',
+    ici ? '' : i.lastPlayed ? `<span>Dernière partie ${esc(/^\d/.test(jour) ? `le ${jour}` : jour)}</span>` : i.tagline ? `<span>${esc(i.tagline)}</span>` : '',
+  ].filter(Boolean).join('');
+  scene.innerHTML = `
+    <div class="scene-corps">
+      ${i.logo ? `<img class="scene-logo" src="${esc(i.logo)}" alt="" />` : ''}
+      <h2 class="scene-titre">${esc(i.name)}</h2>
+      <p class="scene-infos">${infos}</p>
+      ${ici === 'install' ? '<p class="scene-suivi" id="sceneSuivi"></p>' : ''}
+      <div class="scene-acts">
+        ${ici ? '' : `<button class="cle" data-a="play"${b.off ? ' disabled' : ''}>${b.icon ? ic(b.icon, 16) : ''}${esc(bloquee(i) ? 'Ajouter un compte Minecraft' : b.label)}</button>`}
+        <button class="${ici ? 'cle' : 'voile-btn'}" data-a="ouvrir">${ici === 'playing' ? 'Voir la partie' : ici ? 'Voir l’avancement' : 'Voir le serveur'}</button>
+      </div>
+    </div>`;
+  const jouerIci = scene.querySelector('[data-a="play"]');
+  if (jouerIci) jouerIci.onclick = async () => { await select(i.id); jouer(); };
+  scene.querySelector('[data-a="ouvrir"]').onclick = () => select(i.id);
+  box.append(scene);
+  suivreScene();
+}
+
+/** Avancement affiche dans la scene : seul le texte change, a chaque mesure. */
+function suivreScene() {
+  const p = $('sceneSuivi');
+  if (!p || activity?.phase !== 'install') return;
+  const a = avancement(activity.progress);
+  p.textContent = [enPause ? 'En pause' : activity.repair ? 'Réparation' : 'Installation', `${a.pct} %`, a.reste].filter(Boolean).join(' · ');
+}
+
+/** Trois dernieres actualites, sous les serveurs. */
+function renderHomeActus() {
+  const items = feed.items.slice(0, 3);
+  $('homeActus').hidden = !items.length || !state.instances.length;
+  const box = $('homeActusListe');
+  const seen = seenNews();
+  box.replaceChildren(...items.map((item) => {
+    const c = newsCard(item, 'ha-carte', seen);
+    const t = document.createElement('span');
+    t.className = 'ha-titre';
+    t.textContent = item.title;
+    const texte = document.createElement('span');
+    texte.className = 'ha-texte';
+    texte.append(newsMeta(item), t);
+    const image = document.createElement('span');
+    image.className = 'ha-image';
+    c.prepend(image);
+    c.append(texte);
+    return c;
+  }));
+  $('homeActusTout').onclick = () => showFeed();
 }
 
 function renderHome() {
   renderNow();
-  const hello = $('homeHello');
-  hello.replaceChildren();
-  if (state.profile?.username) {
-    hello.append('Connecté en tant que ');
-    const nom = document.createElement('strong');
-    nom.textContent = state.profile.username;
-    hello.append(nom);
-    // Liste gardee de la derniere fois : le joueur doit savoir qu'elle peut
-    // ne plus etre a jour.
-    if (state.instancesSource === 'cache') hello.append(' · hors ligne, dernière liste connue');
-    if (!(state.accounts || []).length && state.authMode !== 'offline') {
-      hello.append(' · ');
-      const add = document.createElement('button');
-      add.className = 'inline-link';
-      add.textContent = 'ajoute ton compte Minecraft';
-      add.onclick = () => pointTo('comptes', $('btnAddMicrosoft'));
-      hello.append(add);
-    }
-  }
+  // Liste gardee de la derniere fois : le joueur doit savoir qu'elle peut ne plus etre a jour.
+  $('homeHello').textContent = state.instancesSource === 'cache' ? 'Dernière liste connue' : '';
 
+  // Bibliotheque vide : tous les serveurs ouverts au joueur, prets a installer.
+  const vide = orderedInstances().length === 0;
+  $('homeTitle').textContent = vide && state.instances.length ? 'Choisis ton serveur' : 'Bibliothèque';
   $('homeCount').textContent = orderedInstances().length || '';
+  $('libTools').hidden = vide;
   const grid = $('homeServers');
-  grid.replaceChildren();
-  grid.hidden = orderedInstances().length === 0;
-  $('homeServers').closest('.carousel').hidden = grid.hidden;
+  grid.hidden = !state.instances.length;
+  grid.closest('.carousel').hidden = grid.hidden;
   renderSortSwitch();
 
   renderBiblio();
@@ -1592,20 +1638,21 @@ function renderHome() {
  */
 function renderHomeEmpty() {
   const box = $('homeEmpty');
-  box.hidden = orderedInstances().length > 0;
+  box.hidden = state.instances.length > 0;
+  box.dataset.cas = state.instancesSource;
   if (box.hidden) return;
 
   const button = $('btnHomeEmpty');
   button.hidden = false;
   button.disabled = false;
-
-  if (state.instances.length) {
-    $('homeEmptyTitle').textContent = 'Ta bibliothèque est vide';
-    $('homeEmptyText').textContent = '';
-    button.textContent = 'Ouvrir la Découverte';
-    button.onclick = () => showDiscover();
-    return;
-  }
+  const relire = (libelle) => {
+    button.textContent = libelle;
+    button.onclick = async () => {
+      button.disabled = true;
+      button.textContent = 'Recherche…';
+      try { await recharger(); } finally { if (!$('homeEmpty').hidden) renderHomeEmpty(); }
+    };
+  };
 
   if (!state.hubLinked) {
     $('homeEmptyTitle').textContent = 'Reconnecte ton compte';
@@ -1622,32 +1669,75 @@ function renderHomeEmpty() {
     button.hidden = true;
   } else if (state.instancesSource === 'none') {
     $('homeEmptyTitle').textContent = 'Le HUB est injoignable';
-    $('homeEmptyText').textContent = 'Vérifie ta connexion, puis actualise.';
-    button.hidden = true;
+    $('homeEmptyText').textContent = 'Vérifie ta connexion internet.';
+    relire('Réessayer');
   } else {
     $('homeEmptyTitle').textContent = 'Aucun serveur pour l’instant';
-    $('homeEmptyText').textContent = 'Demande l’accès à l’équipe d’un serveur.';
-    button.hidden = true;
+    $('homeEmptyText').textContent = 'Demande un accès sur le Discord du HUB.';
+    button.textContent = 'Ouvrir le Discord';
+    button.onclick = () => api.openExternal(state.hubDiscord);
   }
 }
 
 
+/**
+ * Connexion Microsoft en cours, ou null. Trois endroits la montrent : les
+ * parametres, l'accueil guide et la scene de la bibliotheque d'un joueur sans
+ * compte. Chacun relit cet etat au lieu de tenir le sien.
+ */
+let ms = null;
+
+function majMicrosoft() {
+  if (!$('onb').hidden && ONB_ETAPES[onbEtape] === 'Compte Minecraft') openOnboarding(onbEtape);
+  if (!selected && !$('home').hidden) renderNow();
+}
+
 async function ajouterMicrosoft() {
+  if (ms?.encours) return;
   $('btnAddMicrosoft').disabled = true;
   noteCompte('Ouverture de la page Microsoft…');
+  ms = { encours: true };
+  majMicrosoft();
 
   try {
     await api.loginMicrosoft();
+    ms = null;
     await recharger();
-    noteCompte('Compte Minecraft ajouté. Tu peux jouer sur les serveurs premium.');
+    noteCompte('Compte Minecraft ajouté.');
   } catch (ex) {
     const message = clean(ex.message);
     // Une annulation voulue n'est pas une erreur a afficher en rouge.
-    if (/annul[ée]e/i.test(message)) $('microsoftNote').hidden = true;
+    const voulue = /annul[ée]e/i.test(message);
+    ms = voulue ? null : { erreur: message };
+    if (voulue) $('microsoftNote').hidden = true;
     else noteCompte(message, true);
   } finally {
     $('msPairing').hidden = true;
     $('btnAddMicrosoft').disabled = false;
+    majMicrosoft();
+  }
+}
+
+/** Faut-il encore un compte Minecraft pour jouer ? */
+const sansCompteMinecraft = () => Boolean(state?.microsoftEnabled) && state.authMode !== 'offline' && !(state.accounts || []).length;
+
+/** Etat de la connexion Microsoft, en HTML : bouton, attente avec son code, ou erreur. */
+function blocMicrosoft() {
+  if (ms?.encours) {
+    return `<p class="attente"><i class="rond" aria-hidden="true"></i>${ms.code ? 'Saisis ce code sur la page Microsoft' : 'Ouverture de la page Microsoft'}</p>
+      ${ms.code ? `<div class="code-box"><span>${esc(ms.code)}</span><small>${esc(ms.url)}</small></div>` : ''}
+      <div class="login-suite"><button class="dc-btn ghost" data-ms="annuler">Annuler</button></div>`;
+  }
+  return `${ms?.erreur ? `<p class="error" role="alert">${esc(ms.erreur)}</p>` : ''}<button class="cle" data-ms="ajouter">${LOGO_MS}${ms?.erreur ? 'Réessayer' : 'Se connecter avec Microsoft'}</button>`;
+}
+
+const LOGO_MS = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z"/></svg>';
+
+function brancherMicrosoft(boite) {
+  const code = boite.querySelector('.code-box');
+  if (code && ms?.code) ajouterCopie(code, ms.code);
+  for (const b of boite.querySelectorAll('[data-ms]')) {
+    b.onclick = () => (b.dataset.ms === 'annuler' ? api.cancelMicrosoft() : ajouterMicrosoft());
   }
 }
 
@@ -1788,6 +1878,21 @@ function resetPairing() {
   $('pairingCode').hidden = true;
   $('btnUseCode').hidden = false;
   $('btnDiscord').disabled = false;
+  if (!$('viewLogin').hidden) $('btnDiscord').focus();
+}
+
+/** Bouton « Copier » sous un code a saisir ailleurs. */
+function ajouterCopie(boite, code) {
+  boite.querySelector('.copier')?.remove();
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'dc-btn copier';
+  b.textContent = 'Copier le code';
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(code); b.textContent = 'Code copié'; } catch { b.textContent = 'Copie refusée'; }
+    setTimeout(() => { if (b.isConnected) b.textContent = 'Copier le code'; }, 2000);
+  };
+  boite.append(b);
 }
 
 async function onLogin(e) {
@@ -1819,7 +1924,10 @@ const STEP_COUNT = 6;
 
 async function play(options) {
   if (bloquee(selected)) {
+    // Aucun compte : le bouton dit « Ajouter un compte Minecraft », on l'ouvre sans second clic.
+    const direct = sansCompteMinecraft();
     toggleSettings(true, 'comptes');
+    if (direct) { ajouterMicrosoft(); return; }
     const cible = $('btnAddMicrosoft');
     cible.focus();
     cible.classList.add('pulse');
@@ -1882,6 +1990,7 @@ function onProgress(p) {
   if (!activity || activity.phase !== 'install' || (p.instance && p.instance !== activity.id)) return;
   activity.progress = p;
   if (selected?.id === activity.id) renderProgress();
+  suivreScene();
   if (p.speed > 0) { debits.push(p.speed); if (debits.length > 60) debits.shift(); }
   renderStatusBar();
 }
@@ -1980,6 +2089,15 @@ function depuis(ms) {
   return `depuis ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
 }
 
+/**
+ * Un seul pourcentage pour tout le launcher, toutes etapes comprises : la page,
+ * la barre du bas et le tiroir disaient trois chiffres differents.
+ */
+function avancement(p) {
+  const pct = Math.min(100, Math.round(((p.index + (p.percent || 0) / 100) / STEP_COUNT) * 100));
+  return { pct, reste: p.remaining && !p.stalled ? `environ ${duree(p.remaining)}` : '' };
+}
+
 /** Barre en six segments : les etapes passees pleines, la courante a sa mesure, ou animee faute de mesure. */
 function renderSteps(index, percent) {
   const box = $('progressSteps');
@@ -1992,31 +2110,56 @@ function renderSteps(index, percent) {
   }
   [...box.children].forEach((seg, i) => {
     seg.className = i < index ? 'done' : i === index ? (percent === null ? 'run wait' : 'run') : '';
-    seg.firstChild.style.width = i < index ? '100%' : i === index && percent !== null ? `${percent}%` : '';
+    // Mise a l'echelle plutot que largeur : rien a remettre en page a chaque mesure.
+    seg.firstChild.style.transform = `scaleX(${i < index ? 1 : i === index && percent !== null ? percent / 100 : 0})`;
   });
-  box.setAttribute('aria-valuenow', String(Math.round(((index + (percent || 0) / 100) / STEP_COUNT) * 100)));
+  const pct = Math.min(100, Math.round(((index + (percent || 0) / 100) / STEP_COUNT) * 100));
+  box.setAttribute('aria-valuenow', String(pct));
 }
 
 function renderProgress() {
   const p = activity.progress;
-  $('progressLabel').textContent = p.label;
-  $('progressPct').textContent = p.percent === null ? '' : `${Math.floor(p.percent)} %`;
+  const a = avancement(p);
+  $('progressLabel').textContent = enPause ? 'En pause' : p.label;
+  $('progressPct').textContent = `${a.pct} %`;
+  $('progressPause').textContent = enPause ? 'Reprendre' : 'Pause';
+  $('progressBox').classList.toggle('en-pause', enPause);
   renderSteps(p.index, p.percent);
 
   const foot = $('progressDetail');
-  foot.classList.toggle('warn', Boolean(p.stalled));
-  if (p.stalled) {
+  foot.classList.toggle('warn', Boolean(p.stalled || p.slow) && !enPause);
+  if (p.stalled && !enPause) {
     foot.textContent = 'Le téléchargement ne reçoit plus rien. Vérifie ta connexion, le launcher réessaie.';
     return;
   }
-  if (enPause) { foot.classList.remove('warn'); foot.textContent = 'En pause'; return; }
-  foot.classList.toggle('warn', Boolean(p.slow));
-  const parts = [`Étape ${p.index + 1} sur ${STEP_COUNT}`];
-  if (p.files && p.files.total > 1) parts.push(`${nf(p.files.done)} sur ${nf(p.files.total)} fichiers`);
-  if (p.slow) parts.push(`Connexion lente · ${taille(p.speed)}/s`);
-  else if (p.speed > 20000) parts.push(`${taille(p.speed)}/s`);
-  if (p.remaining) parts.push(`environ ${duree(p.remaining)}`);
+  const parts = [];
+  if (a.reste && !enPause) parts.push(a.reste.replace('environ', 'Environ'));
+  if (p.slow && !enPause) parts.push(`Connexion lente (${taille(p.speed)}/s)`);
+  else if (p.speed > 20000 && !enPause) parts.push(`${taille(p.speed)}/s`);
+  if (p.files && p.files.total > 1) parts.push(`${nf(p.files.done)} fichiers sur ${nf(p.files.total)}`);
   foot.textContent = parts.join(' · ');
+}
+
+async function basculerPause() {
+  enPause = !enPause;
+  await api.pauseInstall?.(enPause);
+  sessionLog.unshift({ t: heure(), text: enPause ? 'Téléchargements en pause' : 'Téléchargements repris' });
+  renderStatusBar();
+  suivreScene();
+  if (activity?.phase === 'install' && selected?.id === activity.id) renderProgress();
+}
+
+/** Deux clics pour annuler : le premier demande confirmation sur le bouton meme. */
+async function annulerInstall(b) {
+  if (b.dataset.arme !== '1') {
+    b.dataset.arme = '1';
+    b.textContent = 'Confirmer';
+    setTimeout(() => { if (b.isConnected) { delete b.dataset.arme; b.textContent = 'Annuler'; } }, 5000);
+    return;
+  }
+  delete b.dataset.arme;
+  b.textContent = 'Annuler';
+  await api.cancelInstall?.();
 }
 
 /**
@@ -2031,6 +2174,7 @@ function renderActivity() {
   if (!selected) {
     // Depuis la bibliotheque, les cartes disent aussi ce qui tourne.
     if (state && !$('home').hidden) { renderNow(); renderBiblio(); }
+    renderCadreActivite();
     return;
   }
   renderHeroExtras();
@@ -2048,6 +2192,8 @@ function renderActivity() {
   renderPlayer();
   play.classList.toggle('busy', phase === 'install' || phase === 'starting');
   play.classList.toggle('ingame', phase === 'playing');
+  // Pendant une installation la barre dit tout : un bouton gris a cote n'apporte rien.
+  play.hidden = phase === 'install' || phase === 'starting';
   if (phase === 'playing') {
     // En jeu, le bouton arrete la partie : deux clics, un clic perdu ne coupe rien.
     play.disabled = false;
@@ -2067,6 +2213,7 @@ function renderActivity() {
 
   box.hidden = !(phase === 'install' || phase === 'starting' || phase === 'done');
   box.classList.toggle('finished', phase === 'done');
+  $('progressActs').hidden = phase !== 'install';
   if (phase === 'install') {
     renderProgress();
   } else if (phase === 'starting') {
@@ -2074,20 +2221,20 @@ function renderActivity() {
     $('progressPct').textContent = '';
     renderSteps(STEP_COUNT - 1, null);
     $('progressDetail').classList.remove('warn');
-    $('progressDetail').textContent = `Étape ${STEP_COUNT} sur ${STEP_COUNT} · la fenêtre du jeu s’ouvre dans quelques instants`;
+    $('progressDetail').textContent = 'La fenêtre du jeu arrive';
   } else if (phase === 'done') {
     $('progressLabel').textContent = activity.installed ? 'Installation terminée' : 'Fichiers vérifiés et réparés';
     $('progressPct').textContent = '';
     renderSteps(STEP_COUNT, null);
     $('progressDetail').classList.remove('warn');
     $('progressDetail').textContent = activity.installed
-      ? 'Tout est prêt.'
+      ? 'Tu peux jouer.'
       : 'Tout est en ordre.';
   }
 
   note.hidden = !(phase === 'playing' || elsewhere);
   if (phase === 'playing') {
-    const tick = () => { note.textContent = `Partie en cours ${depuis(activity.since)}`; };
+    const tick = () => { note.textContent = `En jeu ${depuis(activity.since)}`; };
     tick();
     playTimer = setInterval(tick, 30000);
   } else if (elsewhere) {
@@ -2145,6 +2292,9 @@ function showGuide(g, details) {
     button.textContent = action.label;
     button.onclick = action.run;
   }
+  // Pas deux boutons pour la meme action.
+  $('btnGuideRepair').hidden = g.action === 'reparer';
+  document.querySelector('.stage').scrollTo(0, 0);
   $('crash').textContent = details || '';
   $('crash').hidden = true;
   $('btnGuideDetails').hidden = !details;
@@ -2319,7 +2469,7 @@ function paintMods(v) {
   const notes = [];
   if (v.running) notes.push('Ferme le jeu pour changer ses mods');
   else notes.push('Appliqué au prochain lancement');
-  if (v.offline) notes.push('HUB injoignable, dernière liste connue');
+  if (v.offline) notes.push('Dernière liste connue');
   $('modsNote').textContent = notes.join(' · ');
 
   const opt = $('modsOptional');
@@ -2825,7 +2975,7 @@ function askShare() {
   };
   box.hidden = false;
   text.className = '';
-  text.textContent = 'Le journal reste en ligne 30 jours sur hubdurp.fr. Toute personne qui a le lien peut le lire. Les jetons de connexion et ton nom de session Windows en sont retirés.';
+  text.textContent = 'Le journal reste en ligne 30 jours sur hubdurp.fr. Toute personne qui a le lien peut le lire. Les jetons de connexion et ton nom de session en sont retirés.';
   const envoyer = bouton('Envoyer', 'home-btn', async () => {
     envoyer.disabled = true;
     envoyer.textContent = 'Envoi…';
@@ -2951,13 +3101,12 @@ function setupStructure() {
     writePref(NOTIF_KEY, { ...notifPrefs(), serveurs: { ...notifPrefs().serveurs, [selected.id]: !alerteServeur(selected.id) } });
     renderHeroExtras();
   };
-  for (const b of $('libFiltre').querySelectorAll('button')) {
-    b.onclick = () => {
-      libFiltre = b.dataset.f;
-      for (const x of $('libFiltre').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
-      renderBiblio();
-    };
-  }
+  $('libFiltre').onchange = (e) => { libFiltre = e.target.value; renderBiblio(); };
+  $('libRefresh').onclick = async () => {
+    const b = $('libRefresh');
+    b.classList.add('spin');
+    try { await recharger(); } finally { b.classList.remove('spin'); }
+  };
   for (const b of $('libVue').querySelectorAll('button')) {
     b.onclick = () => {
       writePref(VUE_KEY, b.dataset.v);
@@ -3036,6 +3185,7 @@ function journaliser() {
   else if (activity?.phase === 'done') text = `${nomDe(activity.id)} : ${activity.installed ? 'installation terminée' : 'fichiers vérifiés'}`;
   else if (before.endsWith(':playing')) text = `${nomDe(before.split(':')[0])} : partie terminée`;
   if (!text) return;
+  $('annonce').textContent = text;
   sessionLog.unshift({ t: heure(), text });
   sessionLog.length = Math.min(sessionLog.length, 40);
   if ($('drawer').classList.contains('on')) renderDrawer();
@@ -3048,9 +3198,8 @@ function renderStatusBar() {
   let html;
   if (a?.phase === 'install') {
     const p = a.progress || {};
-    const pct = Math.round(((p.index + (p.percent || 0) / 100) / STEP_COUNT) * 100);
-    const vitesse = p.speed > 20000 ? `, ${taille(p.speed)}/s` : '';
-    html = `<i class="sb-dot act"></i>${esc(nomDe(a.id))}, ${esc(p.label || 'préparation')}<span class="sb-bar"><i data-st="width:${pct}%"></i></span>${pct} %${vitesse}`;
+    const v = avancement({ index: 0, percent: 0, ...p });
+    html = `<i class="sb-dot act"></i><b>${esc(nomDe(a.id))}</b><span>${enPause ? 'En pause' : esc(p.label || 'Préparation')}</span><span class="sb-bar"><i data-st="width:${v.pct}%"></i></span><b>${v.pct} %</b>${v.reste && !enPause ? `<span>${v.reste}</span>` : ''}`;
   } else if (a?.phase === 'starting') {
     html = `<i class="sb-dot act"></i>Démarrage de ${esc(nomDe(a.id))}`;
   } else if (a?.phase === 'playing') {
@@ -3058,9 +3207,10 @@ function renderStatusBar() {
   } else if (a?.phase === 'done') {
     html = `<i class="sb-dot"></i>${esc(nomDe(a.id))} : ${a.installed ? 'installation terminée' : 'fichiers vérifiés'}`;
   } else {
-    html = '<i class="sb-dot"></i>Launcher du HUB • Prêt';
+    html = '';
   }
   left.innerHTML = html;
+  renderCadreActivite();
 
   const u = launcherUpdate;
   $('sbVersion').textContent = u?.state === 'downloading'
@@ -3070,14 +3220,24 @@ function renderStatusBar() {
   if ($('drawer').classList.contains('on')) renderDrawer();
 }
 
+/**
+ * Barre du bas : seulement pendant une activite, et pas sur la page qui la
+ * montre deja en grand. Le reste du temps, la place revient a la page.
+ */
+function renderCadreActivite() {
+  document.body.classList.toggle('au-repos', !activity || selected?.id === activity.id);
+}
+
 function openDrawer() {
   $('drawer').classList.add('on');
   $('btnDrawer').classList.add('on');
   $('btnDrawer').setAttribute('aria-expanded', 'true');
   renderDrawer();
+  setTimeout(() => { if ($('drawer').classList.contains('on')) $('drawerClose').focus(); }, 60);
 }
 
 function closeDrawer() {
+  if ($('drawer').contains(document.activeElement)) $('btnDrawer').focus();
   $('drawer').classList.remove('on');
   $('btnDrawer').classList.remove('on');
   $('btnDrawer').setAttribute('aria-expanded', 'false');
@@ -3087,9 +3247,15 @@ let drawerTab = 'apercu';
 const debits = [];
 
 function renderDrawer() {
+  // Redessine a chaque mesure : une confirmation en attente ne doit pas s'effacer.
+  if ($('dlCancel')?.dataset.arme === '1' && activity?.phase === 'install' && drawerTab === 'apercu') return;
+  gardantFocus($('drawer'), dessinerTiroir);
+}
+
+function dessinerTiroir() {
   const a = activity;
   const p = a?.phase === 'install' ? a.progress || {} : null;
-  const pct = p ? Math.round(((p.index + (p.percent || 0) / 100) / STEP_COUNT) * 100)
+  const pct = p ? avancement({ index: 0, percent: 0, ...p }).pct
     : a?.phase === 'done' ? 100 : a?.phase === 'starting' ? 95 : 0;
   $('drawerSub').textContent = a ? nomDe(a.id) : 'Rien en cours';
   for (const b of $('drawerTabs').querySelectorAll('button')) {
@@ -3139,12 +3305,8 @@ function renderDrawer() {
     <div class="drawer-kpis">${kpi('Vitesse', p?.speed > 20000 ? `${taille(p.speed)}/s` : '–')}${kpi('Étape', p ? `${p.index + 1} sur ${STEP_COUNT}` : '–')}${kpi('Fichiers', p?.files?.total > 1 ? `${nf(p.files.done)} / ${nf(p.files.total)}` : '–')}${kpi('Restant', p?.remaining ? duree(p.remaining) : a?.phase === 'done' ? 'Terminé' : '–')}</div>
     <div class="drawer-card debit"><div class="debit-head"><b>Débit</b><span>En direct</span></div>
       <svg class="spark ram" viewBox="0 0 300 80" preserveAspectRatio="none">${pts.length > 1 ? `<path class="area" d="M${pts.join(' L')} L300 80 L0 80Z"/><path class="line" d="M${pts.join(' L')}"/>` : ''}</svg></div>`;
-  $('dlPause')?.addEventListener('click', async () => { enPause = !enPause; await api.pauseInstall?.(enPause); sessionLog.unshift({ t: heure(), text: enPause ? 'Téléchargements en pause' : 'Téléchargements repris' }); renderDrawer(); renderStatusBar(); if (activity?.phase === 'install' && selected?.id === activity.id) renderProgress(); });
-  $('dlCancel')?.addEventListener('click', async () => {
-    const b = $('dlCancel');
-    if (b.dataset.arme !== '1') { b.dataset.arme = '1'; b.textContent = 'Confirmer l’annulation'; return; }
-    await api.cancelInstall?.();
-  });
+  $('dlPause')?.addEventListener('click', basculerPause);
+  $('dlCancel')?.addEventListener('click', (e) => annulerInstall(e.currentTarget));
 }
 
 let enPause = false;
@@ -3243,12 +3405,12 @@ function enLigne(instance) {
 }
 
 function etatCarte(instance) {
-  if (bloquee(instance)) return 'Compte Minecraft requis';
+  // Le bouton de la carte dit deja quoi faire : ici, ce qu'il ne dit pas.
+  const genre = instance.tagline || `Minecraft ${instance.minecraft}`;
+  if (bloquee(instance)) return sansCompteMinecraft() ? genre : 'Compte à reconnecter';
   if (activity?.id === instance.id && activity.phase === 'playing') return 'En jeu';
   if (activity?.id === instance.id && activity.phase !== 'done') return 'En préparation';
-  if (!instance.installed) return `À installer · Minecraft ${instance.minecraft}`;
-  if (Number.isInteger(instance.build) && Number.isInteger(instance.installedBuild) && instance.build > instance.installedBuild) return 'Mise à jour au prochain lancement';
-  return ['Prêt à jouer', tempsDeJeu(instance.playtime)].filter(Boolean).join(' · ');
+  return (instance.installed && tempsDeJeu(instance.playtime)) || genre;
 }
 
 /** Notes de version du modpack, les plus recentes d'abord ; celles a installer sont marquees. */
@@ -3258,7 +3420,7 @@ function renderServerNotes() {
   if (!selected) return;
   const notes = (selected.changes || []).filter((c) => c.note);
   const head = document.createElement('h2');
-  head.className = 'panel-title';
+  head.className = 'bloc-titre';
   head.textContent = notes.length ? 'Quoi de neuf' : 'Le serveur';
   box.append(head);
   if (!notes.length) {
@@ -3310,18 +3472,26 @@ function renderServerSide() {
     fix: ic('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),
   };
   const ram = Number($('ram').value) || state.ram?.max || 0;
-  box.innerHTML = `
-    <section class="panel"><h2 class="panel-title">Ta progression</h2>
-      <div class="stats">${stat('Temps de jeu', tempsDeJeu(selected.playtime).replace(' de jeu', '') || '0 min')}${stat('Dernière partie', jour)}${stat('Parties', String(selected.stats?.sessions || 0))}${stat('Plus longue', tempsDeJeu(selected.stats?.record || 0).replace(' de jeu', '') || '0 min')}${stat('Modpack', selected.build ? `Version ${selected.build}` : 'Aucun')}${stat('Minecraft', selected.minecraft)}</div></section>
-    <section class="panel"><h2 class="panel-title">Ton PC</h2>
-      <div class="side-row"><div><b>${ram} Go pour le jeu</b><span>Sur ${state.totalRamGb || '?'} Go</span></div><button class="mini-btn" data-qa="ram">Régler</button></div></section>
-    <section class="panel"><h2 class="panel-title">Actions rapides</h2><div class="qa-list">
-      ${action('mods', 'Mods', I.mods, busy)}${action('textures', 'Packs de textures', I.tex, busy)}${action('shaders', 'Shaders', I.sh, busy)}
-      ${action('logs', 'Journal du jeu', I.log)}${action('dir', 'Dossier du jeu', I.dir)}${action('shots', 'Captures d’écran', I.shot)}
-      ${action('import', 'Importer mes touches', I.key, busy || here === 'playing' || Boolean(elsewhere))}
-      ${action('repair', repairArmed ? 'Confirmer la réparation' : 'Vérifier et réparer', I.fix, busy || here === 'playing' || Boolean(elsewhere))}
-      ${enBiblio(selected.id) ? action('unlib', 'Retirer de la bibliothèque', ic('<path d="M5 12h14"/>'), busy || here === 'playing') : action('lib', 'Ajouter à la bibliothèque', ic('<path d="M12 5v14M5 12h14"/>'))}
-    </div></section>`;
+  const c = selected.server?.host ? counts.get(selected.id) : null;
+  const depannage = box.querySelector('details')?.open || repairArmed;
+  const fige = busy || here === 'playing' || Boolean(elsewhere);
+  gardantFocus(box, () => {
+    box.innerHTML = `
+    <section class="bloc"><h2 class="bloc-titre">Personnaliser</h2><div class="qa-list">
+      ${action('mods', 'Mods', I.mods, busy)}${action('textures', 'Packs de textures', I.tex, busy)}${action('shaders', 'Shaders', I.sh, busy)}${action('shots', 'Captures d’écran', I.shot)}
+    </div></section>
+    <section class="bloc"><h2 class="bloc-titre">Tes parties</h2><div class="stats">
+      ${stat('Temps de jeu', tempsDeJeu(selected.playtime).replace(' de jeu', '') || '0 min')}${stat('Dernière partie', jour)}${stat('Parties', String(selected.stats?.sessions || 0))}${stat('Plus longue', tempsDeJeu(selected.stats?.record || 0).replace(' de jeu', '') || '0 min')}
+    </div></section>
+    <section class="bloc"><details${depannage ? ' open' : ''}><summary class="bloc-titre">Fichiers et dépannage</summary>
+      <div class="qa-list">
+        ${action('repair', repairArmed ? 'Confirmer la réparation' : 'Vérifier et réparer', I.fix, fige)}${action('logs', 'Journal du jeu', I.log)}${action('dir', 'Dossier du jeu', I.dir)}${action('import', 'Importer mes touches', I.key, fige)}
+        ${action('ram', `Mémoire : ${ram} Go sur ${state.totalRamGb || '?'}`, ic('<rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M7 7v10M11 7v10M15 7v10"/>'))}
+        ${enBiblio(selected.id) ? action('unlib', 'Retirer de la bibliothèque', ic('<path d="M5 12h14"/>'), busy || here === 'playing') : action('lib', 'Ajouter à la bibliothèque', ic('<path d="M12 5v14M5 12h14"/>'))}
+      </div>
+      <div class="stats">${stat('Minecraft', selected.minecraft)}${stat('Modpack', selected.build ? `Version ${selected.build}` : 'Aucun')}${c ? stat('Places', `${nf(c.online)} sur ${nf(c.max)}`) : ''}${Number.isFinite(c?.latency) ? stat('Ping', `${c.latency} ms`) : ''}</div>
+    </details></section>`;
+  });
   for (const b of box.querySelectorAll('[data-qa]')) b.onclick = (e) => { e.stopPropagation(); actionRapide(b.dataset.qa); };
 }
 
@@ -3406,7 +3576,6 @@ function showDiscover() {
   renderTabs('servers');
   renderDiscover();
   animateIn($('discover'));
-  $('stage')?.scrollTo?.(0, 0);
 }
 
 function closeDiscover() {
@@ -3442,12 +3611,14 @@ function boutonBiblio(instance, grand = false, court = false) {
   const b = document.createElement('button');
   const dedans = enBiblio(instance.id);
   b.className = `dc-btn${dedans ? '' : ' primary'}${grand ? ' big' : ''}`;
+  b.dataset.a = 'biblio';
   b.textContent = court ? (dedans ? 'Ouvrir' : 'Ajouter') : dedans ? 'Dans ta bibliothèque · Ouvrir' : 'Ajouter à la bibliothèque';
+  if (court) b.setAttribute('aria-label', `${b.textContent} : ${instance.name}`);
   b.onclick = (e) => {
     e.stopPropagation();
     if (dedans) { select(instance.id); return; }
     ajouterBiblio(instance.id);
-    renderDiscover();
+    gardantFocus($('discover'), renderDiscover);
   };
   return b;
 }
@@ -3484,7 +3655,7 @@ function defileur(box, images, { auto = 0, survol = false } = {}) {
   const dots = images.map((_, k) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.setAttribute('aria-label', `Image ${k + 1}`);
+    b.setAttribute('aria-label', `Image ${k + 1} sur ${images.length}`);
     b.onclick = (e) => { e.stopPropagation(); aller(k); };
     points.append(b);
     return b;
@@ -3599,7 +3770,7 @@ function renderDiscover() {
     fav.onclick = () => { toggleFavorite(vitrine.id); renderDiscover(); };
     acts.append(fav);
     const live = enLigne(vitrine);
-    if (live) { const l = document.createElement('span'); l.className = 'dh-live'; l.textContent = live; acts.append(l); }
+    if (live) { const l = document.createElement('span'); l.className = 'live dh-live'; l.textContent = live; acts.append(l); }
     body.append(acts);
     hero.append(body);
     defileur(hero, imagesDe(vitrine), { auto: 6000 });
@@ -3614,23 +3785,22 @@ function renderDiscover() {
   if (!tous.length) {
     const vide = document.createElement('p');
     vide.className = 'dc-empty';
-    vide.textContent = state.instances.length ? 'Aucun résultat.' : 'Aucun serveur pour l’instant.';
+    vide.textContent = state.instances.length ? 'Aucun serveur trouvé' : 'Aucun serveur pour l’instant';
     grid.append(vide);
     return;
   }
   for (const i of tous) {
     const card = document.createElement('article');
     card.className = 'dcard';
-    card.tabIndex = 0;
+    card.dataset.id = i.id;
     card.onclick = () => select(i.id);
-    card.onkeydown = (e) => { if (e.key === 'Enter') select(i.id); };
     const [from, to] = i.gradient || ['#1b2a4a', '#0d1420'];
     const img = document.createElement('div');
     img.className = 'dc-img';
     habiller(img, i, '--card');
     if (i.tagline) { const t = document.createElement('span'); t.className = 'dc-genre'; t.textContent = i.tagline; img.append(t); }
     const live = enLigne(i);
-    if (live) { const t = document.createElement('span'); t.className = 'server-tag on dc-live'; t.textContent = live; img.append(t); }
+    if (live) { const t = document.createElement('span'); t.className = 'live dc-live'; t.textContent = live; img.append(t); }
     defileur(img, imagesDe(i), { auto: 2600, survol: true });
     const body = document.createElement('div');
     body.className = 'dc-body';
@@ -3640,8 +3810,11 @@ function renderDiscover() {
     const nom = document.createElement('div');
     const t = document.createElement('small');
     t.textContent = `Minecraft ${i.minecraft}`;
-    const n = document.createElement('b');
-    n.textContent = i.name;
+    const n = document.createElement('h3');
+    const lien = document.createElement('button');
+    lien.className = 'carte-lien';
+    lien.textContent = i.name;
+    n.append(lien);
     nom.append(n, t);
     id.append(nom);
     body.append(id);
@@ -3661,6 +3834,17 @@ function renderDiscover() {
 
 /* --------------------------------------------------------------- apparence */
 
+/** Choix de la taille du texte, partage entre l'accueil guide et les parametres. */
+const segTexte = () => {
+  const v = Number(hubTheme.get().texte) || 100;
+  return `<div class="seg" role="group" aria-label="Taille du texte">${[[100, 'Normal'], [115, 'Grand'], [130, 'Très grand']].map(([k, l]) => `<button data-texte="${k}" aria-pressed="${k === v}">${l}</button>`).join('')}</div>`;
+};
+function brancherTexte(boite, redessiner) {
+  for (const b of boite.querySelectorAll('[data-texte]')) {
+    b.onclick = () => { hubTheme.set({ texte: Number(b.dataset.texte) }); redessiner(); document.querySelector(`#${boite.id} [data-texte="${b.dataset.texte}"]`)?.focus(); };
+  }
+}
+
 function renderAppearance() {
   const box = $('appearance');
   if (!box) return;
@@ -3669,16 +3853,17 @@ function renderAppearance() {
   const cur = T.current();
   const seg = (name, value, opts) => `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button data-v="${v}" aria-pressed="${String(v) === String(value)}">${l}</button>`).join('')}</div>`;
   const mode = { clair: 'clair', systeme: 'systeme' }[T.modeActuel()] || 'defaut';
-  const carte = (p) => `<button class="theme-card${prefs.preset === p.id ? ' on' : ''}" data-preset="${p.id}" data-st="--tb:${p.base};--ts:${p.surface};--ta:${p.accent};--tg:${p.gStart}">
+  const carte = (p) => `<button class="theme-card${prefs.preset === p.id ? ' on' : ''}" data-preset="${p.id}" aria-pressed="${prefs.preset === p.id}" data-st="--tb:${p.base};--ts:${p.surface};--ta:${p.accent};--tg:${p.gStart}">
       <span class="tc-pv"><i class="tc-side"></i><span class="tc-main"><em class="tc-acc"></em><em></em><em></em></span></span><b>${esc(p.name)}</b></button>`;
   const perso = prefs.custom ? { id: 'perso', name: 'Personnalisé', ...prefs.custom } : null;
   const couleur = (k, label) => `<label class="color-row"><span>${label}</span><input type="color" data-k="${k}" value="${cur[k]}" /></label>`;
-  const curseur = (k, label, min, max, unit) => `<label class="range-row"><span>${label}<output id="th-${k}">${cur[k]}${unit}</output></span><input type="range" data-k="${k}" data-unit="${unit}" min="${min}" max="${max}" value="${cur[k]}" /></label>`;
+  const curseur = (k, label, min, max, unit) => `<label class="range-row"><span>${label}<output id="th-${k}">${cur[k]}${unit}</output></span><input type="range" aria-label="${label}" data-k="${k}" data-unit="${unit}" min="${min}" max="${max}" value="${cur[k]}" /></label>`;
   box.innerHTML = `
-    <div class="settings-card"><div><strong>Mode</strong></div>${seg('mode', mode, [['defaut', 'Sombre'], ['clair', 'Clair'], ['systeme', 'Comme Windows']])}</div>
+    <div class="settings-card"><div><strong>Mode</strong></div>${seg('mode', mode, [['defaut', 'Sombre'], ['clair', 'Clair'], ['systeme', WINDOWS ? 'Comme Windows' : 'Comme le système']])}</div>
+    <div class="settings-card"><div><strong>Taille du texte</strong></div>${segTexte()}</div>
     <h3 class="settings-subtitle">Thèmes</h3>
     <div class="theme-grid">${[...T.PRESETS, ...(perso ? [perso] : [])].map(carte).join('')}</div>
-    <h3 class="settings-subtitle">Studio</h3>
+    <h3 class="settings-subtitle">Couleurs</h3>
     <div class="settings-card column studio">
       <div class="studio-colors">${couleur('base', 'Fond')}${couleur('surface', 'Cartes')}${couleur('accent', 'Accent')}</div>
       <div class="studio-line"><span>Dégradé</span>${seg('gradient', cur.gradient, [['none', 'Aucun'], ['linear', 'Linéaire'], ['radial', 'Halo'], ['aurora', 'Aurore']])}</div>
@@ -3691,6 +3876,7 @@ function renderAppearance() {
     <div class="settings-card"><div><strong>Animations réduites</strong></div><label class="switch"><input type="checkbox" data-pref="calme" ${prefs.calme ? 'checked' : ''} /><span></span></label></div>
     <div class="settings-actions end"><button class="ghost small" id="themeReset">Rétablir le thème par défaut</button></div>`;
 
+  brancherTexte(box, renderAppearance);
   // Modifier une valeur du studio part du theme affiche et le rend personnalise.
   const persoAvec = (k, v) => T.set({ preset: 'perso', custom: { ...T.editable(), [k]: v } });
   for (const b of box.querySelectorAll('[data-preset]')) b.onclick = () => { T.set({ preset: b.dataset.preset }); renderAppearance(); };
@@ -3720,7 +3906,7 @@ function renderAppearance() {
 /* ---------------------------------------------------------- accueil guide */
 
 const ONB_KEY = 'hub.accueilFait';
-const ONB_ETAPES = ['Bienvenue', 'Apparence', 'Discord', 'C’est prêt'];
+const ONB_ETAPES = ['Bienvenue', 'Compte Minecraft', 'Apparence', 'C’est prêt'];
 let onbEtape = 0;
 let onbPropose = false;
 
@@ -3761,49 +3947,56 @@ function openOnboarding(etape) {
   if (whatsNewCurrent) { whatsNewQueue.unshift(whatsNewCurrent); whatsNewCurrent = null; $('whatsNew').hidden = true; }
   const layer = $('onb');
   const T = window.hubTheme;
-  const nom = state.profile?.username || 'toi';
-  const ram = Number($('ram').value) || state.ram?.max || 4;
-  const conseil = ramConseillee();
+  const nom = state.profile?.username || '';
   const ligne = (t, d, droite = '') => `<div class="onb-row"><div><b>${t}</b>${d ? `<span>${d}</span>` : ''}</div>${droite}</div>`;
+  const comptes = state.accounts || [];
   const contenus = [
     () => ({
-      h: 'Bienvenue sur le Launcher du HUB',
-      p: 'Joue et découvre les serveurs roleplay du HUB.',
+      h: `Bienvenue${nom ? ` ${esc(nom)}` : ''}`,
+      p: 'Tous les serveurs de la communauté au même endroit.',
       c: '',
       next: 'Commencer',
     }),
     () => ({
-      h: 'Apparence',
+      h: comptes.length ? 'Compte Minecraft ajouté' : 'Ajoute ton compte Minecraft',
       p: '',
-      c: `<div class="onb-themes">${T.PRESETS.map((p) => `<button class="onb-theme${T.get().preset === p.id ? ' on' : ''}" data-preset="${p.id}" data-st="--tb:${p.base};--ta:${p.accent}" title="${esc(p.name)}"><i></i><span>${esc(p.name)}</span></button>`).join('')}</div>`,
-      next: 'Continuer',
+      c: comptes.length ? comptes.map((a) => ligne(esc(a.username), TYPES[a.type] || '', '<span class="fait">Prêt</span>')).join('')
+        : state.microsoftEnabled ? `<div class="onb-ms">${blocMicrosoft()}</div>` : ligne('Connexion Microsoft indisponible', ''),
+      next: comptes.length ? 'Continuer' : 'Plus tard',
+      discret: !comptes.length,
     }),
     () => ({
-      h: 'Statut Discord',
+      h: 'Choisis ton thème',
       p: '',
-      c: ligne('Afficher mon statut sur Discord', '', `<label class="switch"><input type="checkbox" id="onbDiscord" ${$('discordPresence').checked ? 'checked' : ''} /><span></span></label>`),
+      c: `<div class="onb-themes">${T.PRESETS.map((p) => `<button class="onb-theme${T.get().preset === p.id ? ' on' : ''}" data-preset="${p.id}" aria-pressed="${T.get().preset === p.id}" data-st="--tb:${p.base};--ta:${p.accent}"><i></i><span>${esc(p.name)}</span></button>`).join('')}</div>
+        ${ligne('Taille du texte', '', segTexte())}`,
       next: 'Continuer',
     }),
     () => ({
       h: 'C’est prêt',
       p: '',
-      c: ligne('Ctrl K', 'Recherche rapide') + ligne('★', 'Favori'),
-      next: 'Faire la visite',
-      alt: 'Terminer',
-      altRun: () => finirAccueil(),
-      run: () => { finirAccueil(false); startTour(); return 'fin'; },
+      c: ligne('Afficher mon statut sur Discord', '', `<label class="switch"><input type="checkbox" id="onbDiscord" aria-label="Afficher mon statut sur Discord" ${$('discordPresence').checked ? 'checked' : ''} /><span></span></label>`)
+        + ligne('Recherche rapide', '', '<kbd>Ctrl K</kbd>'),
+      next: 'Voir les serveurs',
+      alt: 'Faire la visite',
+      altRun: () => { finirAccueil(false); startTour(); },
+      run: () => { finirAccueil(); return 'fin'; },
     }),
   ];
   const c = contenus[etape]();
   const fonds = ['img/hub-fond.webp', 'img/elysium-fond.png', 'img/lastlife-fond.jpg', 'img/everglades-fond.jpg'];
   layer.innerHTML = `<div class="onb-card" role="dialog" aria-modal="true" aria-labelledby="onbTitre">
     <div class="onb-art" data-st="background-image:url('${fonds[etape]}')"><img src="img/hubrp-epure.svg" alt="" width="40" height="40" />
-      <ol class="onb-steps">${ONB_ETAPES.map((n, i) => `<li class="${i === etape ? 'on' : i < etape ? 'done' : ''}"><i>${i < etape ? '✓' : i + 1}</i>${n}</li>`).join('')}</ol></div>
+      <ol class="onb-steps">${ONB_ETAPES.map((n, i) => `<li class="${i === etape ? 'on' : i < etape ? 'done' : ''}"${i === etape ? ' aria-current="step"' : ''}><i>${i < etape ? '✓' : i + 1}</i>${n}</li>`).join('')}</ol></div>
     <div class="onb-body"><h2 id="onbTitre">${c.h}</h2>${c.p ? `<p class="onb-lead">${c.p}</p>` : ''}<div class="onb-content">${c.c}</div>
       <div class="onb-foot">${etape ? '<button class="dc-btn ghost" data-onb="back">Retour</button>' : ''}<span class="grow"></span>
-        ${c.alt ? '' : '<button class="dc-btn ghost" data-onb="skip">Passer</button>'}${c.alt ? `<button class="dc-btn" data-onb="alt">${c.alt}</button>` : ''}<button class="dc-btn primary" data-onb="next">${c.next}</button></div></div></div>`;
+        ${c.alt || c.discret ? '' : '<button class="dc-btn ghost" data-onb="skip">Passer</button>'}${c.alt ? `<button class="dc-btn" data-onb="alt">${c.alt}</button>` : ''}<button class="${c.discret ? 'dc-btn' : 'cle'}" data-onb="next">${c.next}</button></div></div></div>`;
+  // Meme etape redessinee (choix d'un theme, code recu) : pas de nouvelle entree.
+  layer.classList.toggle('stable', !layer.hidden);
   layer.hidden = false;
-  for (const b of layer.querySelectorAll('[data-preset]')) b.onclick = () => { T.set({ preset: b.dataset.preset }); openOnboarding(onbEtape); };
+  for (const b of layer.querySelectorAll('[data-preset]')) b.onclick = () => { T.set({ preset: b.dataset.preset }); openOnboarding(onbEtape); $('onb').querySelector(`[data-preset="${b.dataset.preset}"]`)?.focus(); };
+  brancherTexte(layer, () => openOnboarding(onbEtape));
+  brancherMicrosoft(layer);
   const discord = $('onbDiscord');
   if (discord) {
     discord.onchange = async () => {
@@ -3814,6 +4007,7 @@ function openOnboarding(etape) {
   for (const b of layer.querySelectorAll('[data-onb]')) {
     b.onclick = async () => {
       const k = b.dataset.onb;
+      if (ms?.encours) api.cancelMicrosoft();
       if (k === 'skip') return finirAccueil();
       if (k === 'back') return openOnboarding(onbEtape - 1);
       if (k === 'alt') { if (c.altRun) return c.altRun(); return openOnboarding(onbEtape + 1); }
@@ -3821,13 +4015,13 @@ function openOnboarding(etape) {
       openOnboarding(onbEtape + 1);
     };
   }
-  layer.querySelector('[data-onb="next"]')?.focus();
+  layer.querySelector('.copier, [data-ms], [data-onb="next"]')?.focus();
 }
 
 /* ---------------------------------------------------------- visite guidee */
 
 const VISITE = [
-  ['.nav-list', 'Pages', 'Découverte, Bibliothèque, Amis, Compte, Actualités, Paramètres.'],
+  ['.nav-list', 'Pages', 'Bibliothèque, Découverte, Amis, Compte, Actualités, Paramètres.'],
   ['.rail-lists', 'Tes serveurs', 'Favoris, puis récents.'],
   ['#btnSearch', 'Recherche rapide', 'Ctrl K'],
   ['#btnAccount', 'Profil', 'Statut, comptes, déconnexion.'],
@@ -3922,7 +4116,7 @@ function renderPerf() {
 
 /* ------------------------------------------------- pages de parametres */
 
-const ligneReglage = (titre, texte, droite) => `<div class="settings-card"><div><strong>${titre}</strong>${texte ? `<p>${texte}</p>` : ''}</div>${droite}</div>`;
+const ligneReglage = (titre, texte, droite) => `<div class="settings-card" data-nomme><div><strong>${titre}</strong>${texte ? `<p>${texte}</p>` : ''}</div>${droite}</div>`;
 const interrupteur = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} /><span></span></label>`;
 /** Curseur avec sa valeur en pastille et ses reperes, comme dans le studio de themes. */
 const curseurReglage = (id, titre, texte, min, max, valeur, rendu, reperes) => `<div class="settings-card column slider-card">
@@ -3950,8 +4144,8 @@ function renderNotifsPanel() {
   const p = notifPrefs();
   const lib = orderedInstances();
   $('panel-notifs').innerHTML = `
-    <div class="settings-card"><div><strong>Alertes du launcher et de Windows</strong></div><button class="ghost small" id="notifTest">Tester la notification</button></div>
-    ${ligneReglage('Notifications du bureau Windows', '', interrupteur('nBureau', p.bureau))}
+    <div class="settings-card"><div><strong>Alertes du launcher et du bureau</strong></div><button class="ghost small" id="notifTest">Tester la notification</button></div>
+    ${ligneReglage('Notifications du bureau', '', interrupteur('nBureau', p.bureau))}
     ${ligneReglage('Mises à jour des serveurs', '', interrupteur('nMajs', p.majs))}
     ${ligneReglage('Annonces et événements', '', interrupteur('nAnnonces', p.annonces))}
     ${ligneReglage('Demandes d’amis', '', interrupteur('nAmis', p.amis))}
@@ -4074,6 +4268,8 @@ function showServerTab(tab) {
   const pane = $('serverPane');
   $('serverBody').hidden = tab !== 'apercu';
   pane.hidden = tab === 'apercu';
+  // L'onglet choisi se rapproche : la banniere ne cache plus la moitie de l'ecran.
+  $('hero').classList.toggle('reduit', tab !== 'apercu');
   pane.replaceChildren();
   if (tab === 'mods' || tab === 'packs') {
     // Deux onglets pour une meme fenetre : les mods d'un cote, packs de textures et shaders de l'autre.
@@ -4307,7 +4503,11 @@ const TAILLES_JEU = [[0, 0, 'Défaut'], [1280, 720, '720p'], [1600, 900, '900p']
 const STATUT_KEY = 'hub.statut';
 const STATUTS = [['ligne', 'En ligne'], ['absent', 'Absent'], ['occupe', 'Ne pas déranger'], ['invisible', 'Invisible']];
 
-function fermerProfil() { $('profil')?.remove(); $('btnAccount').setAttribute('aria-expanded', 'false'); }
+function fermerProfil() {
+  if ($('profil')?.contains(document.activeElement)) $('btnAccount').focus();
+  $('profil')?.remove();
+  $('btnAccount').setAttribute('aria-expanded', 'false');
+}
 
 function toggleProfil() {
   if ($('profil')) return fermerProfil();
@@ -4323,7 +4523,7 @@ function toggleProfil() {
   menu.innerHTML = `
     <div class="pf-head"><strong>${esc(p.username || 'Joueur')}</strong><span>${jeu ? `Joue en ${esc(jeu.username)}` : 'Aucun compte Minecraft'}</span></div>
     <p class="pf-title">Statut</p>
-    <div class="pf-statuts">${STATUTS.map(([k, l]) => `<button data-s="${k}" class="${k === statut ? 'on' : ''}"><i class="st-${k}"></i>${l}</button>`).join('')}</div>
+    <div class="pf-statuts">${STATUTS.map(([k, l]) => `<button data-s="${k}" role="menuitemradio" aria-checked="${k === statut}" class="${k === statut ? 'on' : ''}"><i class="st-${k}"></i>${l}</button>`).join('')}</div>
     <hr>
     ${item('profil', 'Profil et comptes', '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>')}
     ${item('apparence', 'Apparence', '<path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.9 1.4-1.9-.4-1.2.4-2.1 1.6-2.1H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/>')}
@@ -4344,7 +4544,7 @@ function toggleProfil() {
       // La presence vue par les amis suit le statut, quand la page Amis est branchee.
       const vers = { ligne: 'online', absent: 'away', occupe: 'dnd', invisible: 'invisible' }[b.dataset.s];
       api.friendsPresence?.({ mode: vers })?.catch?.(() => {});
-      for (const x of menu.querySelectorAll('[data-s]')) x.classList.toggle('on', x === b);
+      for (const x of menu.querySelectorAll('[data-s]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); }
     };
   }
   for (const b of menu.querySelectorAll('[data-p]')) {
@@ -4358,6 +4558,7 @@ function toggleProfil() {
       else if (k === 'logout') { await api.logout(); toggleSettings(false); state = await api.getState(); renderSession(); }
     };
   }
+  menu.querySelector('button').focus();
 }
 
 /** Point de statut sur la tete du compte, comme sur Discord. */
@@ -4391,7 +4592,11 @@ function renderClocheDot() {
   $('bellDot').hidden = !n;
 }
 
-function fermerCloche() { $('cloche')?.remove(); $('btnBell').setAttribute('aria-expanded', 'false'); }
+function fermerCloche() {
+  if ($('cloche')?.contains(document.activeElement)) $('btnBell').focus();
+  $('cloche')?.remove();
+  $('btnBell').setAttribute('aria-expanded', 'false');
+}
 
 function toggleCloche() {
   if ($('cloche')) return fermerCloche();
@@ -4404,7 +4609,10 @@ function toggleCloche() {
   box.style.top = `${r.bottom + 6}px`;
   box.style.right = `${Math.max(8, innerWidth - r.right)}px`;
   $('btnBell').setAttribute('aria-expanded', 'true');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Notifications');
   renderCloche();
+  box.querySelector('[data-f]').focus();
 }
 
 function renderCloche() {
@@ -4413,11 +4621,11 @@ function renderCloche() {
   const filtres = [['tout', 'Tout'], ['majs', 'Mises à jour'], ['annonces', 'Annonces'], ['amis', 'Amis'], ['systeme', 'Système']];
   const liste = centre().filter((n) => clocheFiltre === 'tout' || n.genre === clocheFiltre);
   const icone = { majs: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', annonces: '<path d="M4 4h13v16H6a2 2 0 0 1-2-2zM17 8h3v10a2 2 0 0 1-2 2M8 8h5M8 12h5"/>', amis: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11l2 2 4-4"/>', systeme: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>' };
-  box.innerHTML = `
+  gardantFocus(box, () => { box.innerHTML = `
     <div class="cl-head"><strong>Notifications</strong><button class="cl-clear" id="clClear">Effacer</button></div>
-    <div class="cl-tabs">${filtres.map(([k, l]) => `<button data-f="${k}" class="${k === clocheFiltre ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="cl-tabs">${filtres.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === clocheFiltre}" class="${k === clocheFiltre ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="cl-list">${liste.length ? liste.map((n) => `<button class="cl-item${n.lue ? '' : ' neuf'}" data-id="${esc(n.id)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icone[n.genre] || icone.systeme}</svg><span class="cl-tx"><b>${esc(n.titre)}</b><small>${esc(n.texte)}</small></span><time>${esc(quand(n.at))}</time></button>`).join('') : '<p class="cl-empty">Rien de neuf</p>'}</div>
-    <div class="cl-foot"><span>Aussi sur le bureau de Windows</span><button id="clPrefs">Régler les notifications</button></div>`;
+    <div class="cl-foot"><span>Aussi sur le bureau</span><button id="clPrefs">Régler les notifications</button></div>`; });
   box.onclick = (e) => e.stopPropagation();
   for (const b of box.querySelectorAll('[data-f]')) b.onclick = () => { clocheFiltre = b.dataset.f; renderCloche(); };
   for (const b of box.querySelectorAll('.cl-item')) {
@@ -4461,71 +4669,75 @@ const aMaj = (i) => Number.isInteger(i.build) && Number.isInteger(i.installedBui
 /** Bouton principal d'une carte, selon l'etat : comme le bouton Jouer de la page serveur. */
 function boutonCarte(i) {
   const ici = activity?.id === i.id ? activity.phase : null;
-  if (bloquee(i)) return { label: 'Ouvrir', cls: '' };
+  if (bloquee(i)) return { label: 'Voir', cls: '' };
   if (ici === 'playing') return { label: 'En jeu', cls: 'running', off: true };
   if (ici === 'install' || ici === 'starting') return { label: 'Préparation…', cls: '', off: true };
-  if (activity && activity.phase !== 'done') return { label: i.installed ? 'Jouer' : 'Installer', cls: 'primary', off: true };
-  if (!i.installed) return { label: 'Installer', cls: 'primary', icon: IC.dl };
+  if (activity && activity.phase !== 'done') return { label: i.installed ? 'Jouer' : 'Installer', cls: '', off: true };
+  if (!i.installed) return { label: 'Installer', cls: '', icon: IC.dl };
   if (aMaj(i)) return { label: 'Mettre à jour', cls: 'update', icon: IC.dl };
-  return { label: 'Jouer', cls: 'primary', icon: IC.play };
+  return { label: 'Jouer', cls: '', icon: IC.play };
 }
 
 function renderBiblio() {
   const grid = $('homeServers');
   if (!grid || !state) return;
-  const q = sansAccent(($('libSearch')?.value || '').trim());
-  const favs = favorites();
+  gardantFocus(grid, () => dessinerBiblio(grid));
+}
+
+function dessinerBiblio(grid) {
   const lib = orderedInstances();
-  $('libFavCount').textContent = lib.filter((i) => favs.includes(i.id)).length ? `(${lib.filter((i) => favs.includes(i.id)).length})` : '';
-  const liste = lib.filter((i) => !q || sansAccent(`${i.name} ${i.tagline || ''}`).includes(q)).filter((i) => (libFiltre === 'favoris' ? favs.includes(i.id)
-    : libFiltre === 'installes' ? i.installed : libFiltre === 'non' ? !i.installed : true));
-  const vue = readPref(VUE_KEY, 'grille');
+  const neuf = !lib.length;
+  const q = neuf ? '' : sansAccent($('libSearch').value.trim());
+  const filtre = neuf ? 'tout' : libFiltre;
+  const favs = favorites();
+  const liste = (neuf ? state.instances : lib).filter((i) => !q || sansAccent(`${i.name} ${i.tagline || ''}`).includes(q))
+    .filter((i) => (filtre === 'favoris' ? favs.includes(i.id) : filtre === 'installes' ? i.installed : filtre === 'non' ? !i.installed : true));
+  const vue = neuf ? 'grille' : readPref(VUE_KEY, 'grille');
   grid.className = `home-servers lib-${vue}`;
   grid.replaceChildren();
-  liste.forEach((i, rang) => grid.append(carteBiblio(i, rang, vue)));
-  if (!liste.length && (q || libFiltre !== 'tout')) {
-    const vide = document.createElement('p');
+  liste.forEach((i, rang) => grid.append(carteBiblio(i, rang)));
+  if (!liste.length && (q || filtre !== 'tout')) {
+    const vide = document.createElement('div');
     vide.className = 'lib-vide';
-    vide.textContent = 'Aucun serveur';
+    vide.innerHTML = '<p>Aucun serveur trouvé</p><button class="dc-btn">Tout afficher</button>';
+    vide.querySelector('button').onclick = () => { $('libSearch').value = ''; libFiltre = $('libFiltre').value = 'tout'; renderBiblio(); $('libSearch').focus(); };
     grid.append(vide);
   }
   demanderPoids(liste);
-  if (vue === 'grille' && !q && libFiltre === 'tout') {
-    const fantome = document.createElement('button');
-    fantome.className = 'lc-ghost';
-    fantome.innerHTML = `${ic(IC.compass, 22)}<b>Découvrir des serveurs</b><small>${state.instances.filter((i) => !enBiblio(i.id)).length} à ajouter</small>`;
-    fantome.onclick = () => showDiscover();
-    grid.append(fantome);
+  const restants = state.instances.filter((i) => !enBiblio(i.id)).length;
+  if (!neuf && restants && !q && filtre === 'tout') {
+    const plus = document.createElement('button');
+    plus.className = 'lc-ghost';
+    plus.dataset.a = 'plus';
+    plus.innerHTML = `${ic(IC.compass, 22)}<b>Découvrir</b><small>${restants} autre${restants > 1 ? 's' : ''} serveur${restants > 1 ? 's' : ''}</small>`;
+    plus.onclick = () => showDiscover();
+    grid.append(plus);
   }
-  renderLibStatus();
 }
 
-function carteBiblio(i, rang, vue) {
+function carteBiblio(i, rang) {
   const art = document.createElement('article');
   art.className = 'lc';
-  art.style.setProperty('--i', rang);
+  art.dataset.id = i.id;
+  art.style.setProperty('--i', Math.min(rang, 6));
   const live = enLigne(i);
   const b = boutonCarte(i);
   const fav = favorites().includes(i.id);
   const alerte = alerteServeur(i.id);
-  const jeu = tempsDeJeu(i.playtime).replace(' de jeu', '');
+  const poids = !i.installed && poidsCarte.get(i.id) ? ` · ${taille(poidsCarte.get(i.id))}` : '';
   art.innerHTML = `
-    <div class="lc-img${i.installed ? '' : ' gris'}">
-      <span class="lc-ombre" aria-hidden="true"></span>
-      <span class="lc-tag tl">Minecraft ${esc(i.minecraft)}${i.build ? ` • v${esc(i.build)}` : ''}</span>
-      ${live ? `<span class="lc-tag tr on">${esc(live)}</span>` : ''}
+    <div class="lc-img">
       ${i.logo ? `<img class="lc-logo" src="${esc(i.logo)}" alt="" />` : ''}
-      ${poidsCarte.get(i.id) ? `<span class="lc-size">${esc(taille(poidsCarte.get(i.id)))}</span>` : ''}
-      ${jeu ? `<span class="lc-tag br">${esc(jeu)}</span>` : ''}
+      ${live ? `<span class="live">${esc(live)}</span>` : i.status?.label ? `<span class="live non">${esc(i.status.label)}</span>` : ''}
     </div>
     <div class="lc-body">
-      <div class="lc-txt"><b>${esc(i.name)}</b><small>${esc(etatCarte(i))}</small></div>
-      <div class="lc-acts">
-        <button class="lc-play ${b.cls}" data-a="play"${b.off ? ' disabled' : ''}>${b.icon ? ic(b.icon, 12) : ''}${esc(b.label)}</button>
-        <button class="lc-ic${fav ? ' fav' : ''}" data-a="fav" title="${fav ? 'Retirer des favoris' : 'Favori'}">${ic(IC.star)}</button>
-        <button class="lc-ic${alerte ? ' alert' : ''}" data-a="alert" title="Alertes de mise à jour">${ic(IC.bell)}</button>
-        <button class="lc-ic" data-a="gear" title="Réglages">${ic(IC.sliders)}</button>
-      </div>
+      <div class="lc-txt"><h3><button class="carte-lien">${esc(i.name)}</button></h3><small>${esc(etatCarte(i))}${esc(poids)}</small></div>
+      <button class="lc-play ${b.cls}" data-a="play"${b.off ? ' disabled' : ''} aria-label="${esc(`${b.label} : ${i.name}`)}">${b.icon ? ic(b.icon, 13) : ''}<span>${esc(b.label)}</span></button>
+    </div>
+    <div class="lc-outils">
+      <button class="lc-ic${fav ? ' fav' : ''}" data-a="fav" aria-pressed="${fav}" title="Favori" aria-label="${esc(`Favori : ${i.name}`)}">${ic(IC.star, 15)}</button>
+      <button class="lc-ic${alerte ? ' alert' : ''}" data-a="alert" aria-pressed="${alerte}" title="Alertes de mise à jour" aria-label="${esc(`Alertes de mise à jour : ${i.name}`)}">${ic(IC.bell, 15)}</button>
+      <button class="lc-ic" data-a="gear" title="Réglages" aria-label="${esc(`Réglages : ${i.name}`)}">${ic(IC.sliders, 15)}</button>
     </div>`;
   habiller(art.querySelector('.lc-img'), i, '--card');
   art.onclick = async (e) => {
@@ -4533,7 +4745,7 @@ function carteBiblio(i, rang, vue) {
     if (!btn) return select(i.id);
     e.stopPropagation();
     const a = btn.dataset.a;
-    if (a === 'fav') { toggleFavorite(i.id); renderBiblio(); }
+    if (a === 'fav') toggleFavorite(i.id);
     else if (a === 'alert') {
       writePref(NOTIF_KEY, { ...notifPrefs(), serveurs: { ...notifPrefs().serveurs, [i.id]: !alerteServeur(i.id) } });
       renderBiblio();
@@ -4543,21 +4755,7 @@ function carteBiblio(i, rang, vue) {
   return art;
 }
 
-/** Bande d'etat : le serveur joue en dernier, en ligne ou non, et son ping. */
-function renderLibStatus() {
-  const box = $('libStatus');
-  const lib = orderedInstances();
-  const s = [...lib].sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0))[0];
-  box.hidden = !s;
-  if (!s) return;
-  const c = s.server?.host ? counts.get(s.id) : undefined;
-  const hors = s.server?.host && c === null;
-  const txt = hors ? `${s.name} hors ligne`
-    : c ? `${s.name} en ligne • ${nf(c.online)} / ${nf(c.max)} joueurs${Number.isFinite(c.latency) ? ` (${c.latency} ms)` : ''}`
-      : playing.has(s.id) ? `${s.name} • ${nf(playing.get(s.id))} en jeu` : `${s.name}`;
-  box.innerHTML = `<i class="ls-dot${hors ? ' off' : ''}"></i><b>${esc(txt)}</b><span class="grow"></span>${bloquee(s) ? '<span class="ls-badge warn">Compte requis</span>' : '<span class="ls-badge">Accès vérifié</span>'}<button class="ls-btn" id="libRefresh">${ic(IC.refresh, 12)}Actualiser</button>`;
-  $('libRefresh').onclick = async () => { $('libRefresh').classList.add('spin'); try { await recharger(); } finally { $('libRefresh')?.classList.remove('spin'); } };
-}
+
 
 /** Pastilles de la banniere, et etat des boutons Favori et Alertes. */
 function renderHeroExtras() {
@@ -4565,19 +4763,19 @@ function renderHeroExtras() {
   const pills = $('heroPills');
   const c = selected.server?.host ? counts.get(selected.id) : undefined;
   const items = [
-    ['hub', 'HUB du RP'],
-    ['', `Minecraft ${selected.minecraft}`],
-    selected.build ? ['ok', `Version ${selected.build}`] : null,
-    c ? ['ok', `Serveur en ligne • ${nf(c.online)}/${nf(c.max)}`] : c === null ? ['off', 'Serveur hors ligne'] : playing.has(selected.id) ? ['ok', `${nf(playing.get(selected.id))} en jeu`] : null,
-    bloquee(selected) ? ['warn', 'Compte requis'] : ['ok', 'Accès vérifié'],
+    c ? ['live', `${nf(c.online)} en ligne`] : c === null ? ['live non', 'Serveur hors ligne'] : playing.has(selected.id) ? ['live', `${nf(playing.get(selected.id))} en ligne`] : null,
+    selected.status?.label ? ['alerte', selected.status.detail ? `${selected.status.label} · ${selected.status.detail}` : selected.status.label] : null,
+    selected.tagline ? ['', selected.tagline] : null,
   ].filter(Boolean);
-  pills.innerHTML = items.map(([k, t]) => `<span class="hp ${k}">${esc(t)}</span>`).join('');
+  pills.innerHTML = items.map(([k, t]) => `<span class="${k}">${esc(t)}</span>`).join('');
   const fav = favorites().includes(selected.id);
   $('heroFav').classList.toggle('on-fav', fav);
-  $('heroFav').querySelector('span').textContent = 'Favori';
+  $('heroFav').setAttribute('aria-pressed', String(fav));
+  $('heroFav').title = fav ? 'Retirer des favoris' : 'Ajouter aux favoris';
   const alerte = alerteServeur(selected.id);
   $('heroAlert').classList.toggle('on-alert', alerte);
-  $('heroAlert').querySelector('span').textContent = alerte ? 'Alertes activées' : 'Alertes';
+  $('heroAlert').setAttribute('aria-pressed', String(alerte));
+  $('heroAlert').title = alerte ? 'Couper les alertes' : 'Recevoir les alertes';
 }
 
 
@@ -4625,7 +4823,8 @@ async function choisirEdition(i) {
       <footer class="ed-foot"><span>${poids ? taille(poids) : ''}</span><span class="grow"></span><button class="dc-btn ghost" data-x="1">Annuler</button><button class="dc-btn primary" id="edGo">${edition === 'perso' ? 'Choisir les mods' : 'Appliquer et installer'}</button></footer></div>`;
     for (const c of layer.querySelectorAll('.ed-card')) {
       c.classList.toggle('on', c.dataset.e === edition);
-      c.onclick = () => { edition = c.dataset.e; rendre(); };
+      c.setAttribute('aria-pressed', String(c.dataset.e === edition));
+      c.onclick = () => { edition = c.dataset.e; layer.classList.add('stable'); rendre(); layer.querySelector(`[data-e="${edition}"]`).focus(); };
     }
     for (const x of layer.querySelectorAll('[data-x]')) x.onclick = () => layer.remove();
     layer.querySelector('#edGo').onclick = async () => {
@@ -4695,7 +4894,7 @@ async function renderGeneralExtra() {
   const r = await api.getSettings?.().catch(() => null) || {};
   box.innerHTML = `
     ${ligneReglage('Garder dans la zone de notification', '', interrupteur('gZone', r.zone))}
-    ${ligneReglage('Démarrer avec Windows', '', interrupteur('gDemarrage', r.demarrage))}`;
+    ${ligneReglage(WINDOWS ? 'Démarrer avec Windows' : 'Démarrer avec la session', '', interrupteur('gDemarrage', r.demarrage))}`;
   $('gZone').onchange = async (e) => { await api.setSettings({ zone: e.target.checked, ...(e.target.checked ? {} : { demarrage: false }) }); renderGeneralExtra(); };
   $('gDemarrage').onchange = async (e) => { await api.setSettings({ demarrage: e.target.checked }); renderGeneralExtra(); };
 }
@@ -4724,6 +4923,14 @@ function renderIncident(e) {
   b.textContent = i.titre;
   bar.append(b);
   if (i.texte) { const t = document.createElement('span'); t.textContent = i.texte; bar.append(t); }
+  bar.dataset.genre = e?.incident ? 'annonce' : 'coupure';
+  if (!e?.incident) {
+    const r = document.createElement('button');
+    r.className = 'dc-btn';
+    r.textContent = 'Réessayer';
+    r.onclick = async () => { r.disabled = true; try { await recharger(); renderIncident(await api.hubStatus?.()); } catch { /* toujours coupe */ } finally { r.disabled = false; } };
+    bar.append(r);
+  }
 }
 api.hubStatus?.().then(renderIncident).catch(() => {});
 api.onHubStatus?.(renderIncident);
@@ -4795,7 +5002,7 @@ function renderAccount() {
       <div class="cp-carte-avatar"><div><strong>Photo de profil</strong></div><div class="settings-actions">${st.avatarUrl ? '<button class="ghost small" id="cpAvRetirer">Retirer</button>' : ''}<button class="home-btn" id="cpAvImport">${ic('<path d="M3 8h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="13" r="4"/>')}Importer avatar</button></div></div>
       <input type="file" id="cpFichier" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
       <div class="cp-champs">
-        <label class="cp-champ"><span>Statut</span><div class="seg" id="cpMode">${[['online', 'En ligne'], ['away', 'Absent'], ['dnd', 'Ne pas déranger'], ['invisible', 'Invisible']].map(([k, l]) => `<button data-v="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div></label>
+        <div class="cp-champ"><span>Statut</span><div class="seg" id="cpMode" role="group" aria-label="Statut">${[['online', 'En ligne'], ['away', 'Absent'], ['dnd', 'Ne pas déranger'], ['invisible', 'Invisible']].map(([k, l]) => `<button data-v="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div></div>
         <label class="cp-champ"><span>Statut personnalisé</span><input id="cpStatut" maxlength="80" value="${esc(st.customStatus || '')}" placeholder="Que fais-tu en ce moment ?" /></label>
         <div class="cp-champ cp-large"><span>Badge</span>${badgesDispo.length
           ? `<div class="cp-badges" id="cpBadges">${badgesDispo.map((b) => `<button class="cp-badge b-${teinteBadge(b.color)}" data-v="${esc(b.id)}" aria-pressed="${st.badgeId === b.id}">${esc(b.label)}</button>`).join('')}<button class="cp-badge cp-aucun" data-v="" aria-pressed="${!st.badgeId}">Aucun</button></div>`
@@ -4875,3 +5082,74 @@ function renderAccount() {
 /* La fenetre elle-meme ne defile jamais : seules les zones internes le font. */
 addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
 document.documentElement.addEventListener('scroll', () => { document.documentElement.scrollTop = 0; });
+
+
+/* ------------------------------------------------- fenetres, menus et clavier */
+
+/**
+ * Une fenetre ouverte rend le reste inerte : Tab y reste, et le focus revient
+ * ou il etait a la fermeture. Un seul gestionnaire pour toutes, il suit leur
+ * attribut hidden ; les fonctions qui les ouvrent n'ont rien a savoir de lui.
+ * De la moins a la plus haute a l'ecran.
+ */
+const FENETRES = ['#mods:not(.inline)', '#logs', '#reader', '#palette', '#whatsNew', '#onb', '.edition-layer', '#tour'];
+const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
+const fenetresOuvertes = () => FENETRES.flatMap((f) => [...document.querySelectorAll(f)]).filter((el) => !el.hidden);
+function fenetreActive() { return fenetresOuvertes().pop() || null; }
+
+let fenetreVue = null;
+let retourFocus = null;
+let dernierFocus = null;
+document.addEventListener('focusin', (e) => { if (!e.target.closest(FENETRES.join(','))) dernierFocus = e.target; });
+
+function suivreFenetres() {
+  const f = fenetreActive();
+  if (f === fenetreVue) return;
+  if (f && !fenetreVue) retourFocus = dernierFocus;
+  fenetreVue = f;
+  for (const el of [$('viewApp'), $('updateBar'), $('btnSearch'), $('btnBell'), $('btnDrawer'), $('btnAccount')]) el.inert = Boolean(f);
+  for (const autre of fenetresOuvertes()) autre.inert = autre !== f;
+  if (f) {
+    f.inert = false;
+    if (!f.contains(document.activeElement)) {
+      // Le premier controle utile ; la croix de fermeture seulement faute de mieux.
+      const liste = [...f.querySelectorAll(FOCUSABLE)].filter((x) => x.getClientRects().length);
+      (liste.find((x) => !/fermer/i.test(x.getAttribute('aria-label') || '')) || liste[0])?.focus();
+    }
+    return;
+  }
+  const cible = retourFocus?.isConnected && retourFocus.getClientRects().length ? retourFocus : document.querySelector('.stage h1');
+  retourFocus = null;
+  // L'element actif peut etre celui, deja masque, de la fenetre qui se ferme : il ne compte pas.
+  const actif = document.activeElement;
+  if (!cible || (actif && actif !== document.body && actif.getClientRects().length)) return;
+  if (cible.tagName === 'H1') cible.tabIndex = -1;
+  cible.focus({ preventScroll: true });
+}
+new MutationObserver(suivreFenetres).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+
+/* Menus : les fleches passent d'une entree a l'autre, comme partout ailleurs. */
+document.addEventListener('keydown', (e) => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const menu = e.target.closest?.('[role="menu"], .settings-nav, .nav-list');
+  if (!menu || e.target.matches('input, select, textarea')) return;
+  const liste = [...menu.querySelectorAll('button:not(:disabled)')].filter((b) => b.getClientRects().length);
+  const n = liste.indexOf(document.activeElement);
+  if (n < 0) return;
+  e.preventDefault();
+  const vers = { ArrowDown: n + 1, ArrowUp: n - 1, Home: 0, End: liste.length - 1 }[e.key];
+  liste[(vers + liste.length) % liste.length].focus();
+});
+
+/* Un reglage pose dans une ligne prend le nom de cette ligne : le titre est a cote, pas dans le libelle. */
+function nommer(racine) {
+  for (const champ of racine.querySelectorAll?.('.settings-card input, .settings-card .seg') || []) {
+    if (champ.hasAttribute('aria-label') || champ.closest('.color-row, .range-row')) continue;
+    const titre = champ.closest('.settings-card')?.querySelector('strong')?.textContent?.trim();
+    if (!titre) continue;
+    champ.setAttribute('aria-label', titre);
+    if (champ.classList.contains('seg')) champ.setAttribute('role', 'group');
+  }
+}
+nommer(document);
+new MutationObserver((muts) => { if (muts.some((m) => m.addedNodes.length)) nommer(document); }).observe(document.querySelector('.stage'), { childList: true, subtree: true });

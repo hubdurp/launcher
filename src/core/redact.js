@@ -18,7 +18,7 @@ const PATTERNS = [
   [/(Session ID is token:)[^)\s]+/g, '$1[masqué]'],
   // Champs JSON ou cle=valeur : access_token, refreshToken, id_token...
   [/("?(?:access|refresh|id|client)_?token"?\s*[:=]\s*"?)[^"\s,}&]+/gi, '$1[masqué]'],
-  [/(Authorization:\s*(?:Bearer\s+)?|Bearer\s+)[\w.~+/-]+=*/gi, '$1[masqué]'],
+  [/(Authorization:\s*|Bearer\s+)[\w.~+/-]+=*/gi, '$1[masqué]'],
   // JWT (jetons du hub, de Minecraft) : trois blocs base64url.
   [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, '[jeton masqué]'],
   // Jeton de rafraichissement Microsoft (M.C5xx_BAY.0.U.-...).

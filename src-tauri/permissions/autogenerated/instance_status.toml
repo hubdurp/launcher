@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-instance-status"
+description = "Enables the instance_status command without any pre-configured scope."
+commands.allow = ["instance_status"]
+
+[[permission]]
+identifier = "deny-instance-status"
+description = "Denies the instance_status command without any pre-configured scope."
+commands.deny = ["instance_status"]

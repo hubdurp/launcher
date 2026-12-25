@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-packs-add"
+description = "Enables the packs_add command without any pre-configured scope."
+commands.allow = ["packs_add"]
+
+[[permission]]
+identifier = "deny-packs-add"
+description = "Denies the packs_add command without any pre-configured scope."
+commands.deny = ["packs_add"]

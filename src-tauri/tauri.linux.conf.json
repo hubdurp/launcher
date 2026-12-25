@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Launcher-HUB-du-RP",
+  "mainBinaryName": "launcher-hub-du-rp",
+  "bundle": {
+    "targets": ["appimage"],
+    "icon": ["../build/icon-linux.png"],
+    "category": "Game",
+    "shortDescription": "Les serveurs roleplay du HUB",
+    "linux": { "appimage": { "bundleMediaFramework": false } }
+  }
+}

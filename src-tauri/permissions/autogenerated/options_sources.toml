@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-options-sources"
+description = "Enables the options_sources command without any pre-configured scope."
+commands.allow = ["options_sources"]
+
+[[permission]]
+identifier = "deny-options-sources"
+description = "Denies the options_sources command without any pre-configured scope."
+commands.deny = ["options_sources"]

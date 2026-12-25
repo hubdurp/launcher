@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-packs-source-list"
+description = "Enables the packs_source_list command without any pre-configured scope."
+commands.allow = ["packs_source_list"]
+
+[[permission]]
+identifier = "deny-packs-source-list"
+description = "Denies the packs_source_list command without any pre-configured scope."
+commands.deny = ["packs_source_list"]
