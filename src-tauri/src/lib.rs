@@ -30,6 +30,8 @@ mod diagnostic;
 mod discord;
 mod journal;
 mod launch;
+#[cfg(target_os = "linux")]
+mod linux;
 mod logs;
 mod partie;
 mod ping;
@@ -61,7 +63,7 @@ static PONT: &str = include_str!("../../src/renderer/api-tauri.js");
 /// origines locales ; ce controle de plus vaut pour le jour ou une seconde
 /// fenetre, un cadre ou une page distante apparaitraient par megarde.
 pub(crate) fn expediteur_sur(webview: &tauri::Webview) -> Result<(), String> {
-    let origine_ok = webview.url().map(|u| u.origin().ascii_serialization() == interface::ORIGINE).unwrap_or(false);
+    let origine_ok = webview.url().map(|u| interface::est_interface(&u)).unwrap_or(false);
     if webview.label() == PRINCIPALE && webview.window().label() == PRINCIPALE && origine_ok {
         Ok(())
     } else {
@@ -194,7 +196,9 @@ fn envoyer_etat(window: &tauri::Window) {
     let _ = window.emit_to(PRINCIPALE, "window:state", etat);
 }
 
+#[cfg(not(target_os = "linux"))]
 static ICONE_CLAIRE: &[u8] = include_bytes!("../../build/icons/hubrp-light.ico");
+#[cfg(not(target_os = "linux"))]
 static ICONE_SOMBRE: &[u8] = include_bytes!("../../build/icons/hubrp-dark.ico");
 
 /// Theme de la barre des taches (et non celui des applications) : logo encre
@@ -215,12 +219,16 @@ fn barre_claire() -> bool {
     r != 0 || valeur == 1
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn barre_claire() -> bool {
     true
 }
 
 pub(crate) fn icone() -> Option<Image<'static>> {
+    // Une AppImage ne sait pas si le panneau est clair ou sombre : la tuile se voit sur les deux.
+    #[cfg(target_os = "linux")]
+    return Image::from_bytes(include_bytes!("../../build/icon-linux.png")).ok();
+    #[cfg(not(target_os = "linux"))]
     Image::from_bytes(if barre_claire() { ICONE_CLAIRE } else { ICONE_SOMBRE }).ok()
 }
 
@@ -268,7 +276,7 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .initialization_script(PONT)
         // Aucune navigation hors de l'interface ; les liens web partiront dans
         // le navigateur avec `open:external` (phase 1).
-        .on_navigation(|u| u.origin().ascii_serialization() == interface::ORIGINE)
+        .on_navigation(interface::est_interface)
         .on_page_load(|w, charge| {
             // Demarre avec Windows : reste dans la zone de notification, sans fenetre.
             if charge.event() == PageLoadEvent::Finished && !zone::demarre_cache(w.app_handle()) {
@@ -334,6 +342,8 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    linux::preparer();
     // Une seule instance : avec la zone de notification, relancer le launcher doit
     // ramener la fenetre cachee, pas en ouvrir une seconde. Pas en developpement ni
     // pendant un essai isole, qui doivent pouvoir tourner a cote du launcher installe.
@@ -467,6 +477,8 @@ pub fn run() {
             creer_fenetre(app.handle())?;
             zone::maj_zone(app.handle());
             zone::maj_demarrage(app.handle());
+            #[cfg(target_os = "linux")]
+            linux::poser_menu();
             social::battement(app.handle());
             zone::lancer_sonde(app.handle());
             maj::planifier(app.handle());

@@ -4,6 +4,10 @@
 //
 //   npm run release                construit, signe et publie
 //   npm run release -- --a-sec     construit et signe seulement (dossier dist/)
+//   npm run release -- --linux     la meme chose pour l'AppImage de Linux
+//
+// Windows et Linux ont chacun leur annonce (latest.yml, latest-linux.yml) :
+// publier l'un ne propose rien aux joueurs de l'autre.
 //
 // Le numero se monte dans package.json ET src-tauri/Cargo.toml (build.rs refuse
 // deux versions differentes), avec une entree dans src/nouveautes.json.
@@ -31,11 +35,14 @@ const PUBLIC = 'https://hubdurp.fr/dl/launcher';
 // Installateurs gardes sur le serveur : de quoi revenir en arriere.
 const KEEP = 3;
 const aSec = process.argv.includes('--a-sec');
+const linux = process.argv.includes('--linux');
 if (!aSec && (!HOST || !REMOTE)) throw new Error('Serveur de publication inconnu : remplir tools/release.local.json');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const exe = `Launcher-HUB-du-RP-${version}-setup.exe`;
+const exe = linux ? `Launcher-HUB-du-RP-${version}-x86_64.AppImage` : `Launcher-HUB-du-RP-${version}-setup.exe`;
+const ANNONCE = linux ? 'latest-linux.yml' : 'latest.yml';
+const STABLE = linux ? 'Launcher-HUB-du-RP.AppImage' : 'Launcher-HUB-du-RP-setup.exe';
 const CIBLE = 'x86_64-pc-windows-msvc';
 
 function run(cmd, args, opts = {}) {
@@ -47,7 +54,7 @@ function run(cmd, args, opts = {}) {
 
 if (!aSec) {
   // Republier une version deja en ligne ne ferait rien : le launcher ne compare que les numeros.
-  const online = await fetch(`${PUBLIC}/latest.yml`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const online = await fetch(`${PUBLIC}/${ANNONCE}`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
   if (/^version:\s*(\S+)/m.exec(online)?.[1] === version) throw new Error(`La version ${version} est deja en ligne : montez le numero`);
 }
 
@@ -63,16 +70,21 @@ if (!fs.existsSync(prive)) throw new Error('Cle de signature des mises a jour ab
 console.log(`Construction de la version ${version}`);
 const dist = path.join(root, 'dist');
 fs.mkdirSync(dist, { recursive: true });
-const produit = `src-tauri/target/${CIBLE}/release/bundle/nsis/Launcher - Hub du RP_${version}_x64-setup.exe`;
-const c = local.construction;
+const produit = linux
+  ? `src-tauri/target-linux/release/bundle/appimage/Launcher-HUB-du-RP_${version}_amd64.AppImage`
+  : `src-tauri/target/${CIBLE}/release/bundle/nsis/Launcher - Hub du RP_${version}_x64-setup.exe`;
+const c = local.construction && { ...local.construction };
+if (linux && !c) throw new Error('Linux se construit sur une machine Linux avec Docker : remplir « construction »');
 if (c) {
+  if (linux) c.dir = c.dirLinux || `${c.dir}-linux`;
   const ssh = ['-p', String(c.port || 22), c.host];
   // Seuls les fichiers suivis partent : ni cles, ni reglages locaux, ni node_modules.
   // La copie distante est refaite a neuf, sauf les compilations deja faites.
   const listes = run('git', ['ls-files', '-z'], { stdio: ['ignore', 'pipe', 'inherit'] });
   const archive = run('tar', ['--null', '-T', '-', '-cf', '-'], { stdio: ['pipe', 'pipe', 'inherit'], input: listes, maxBuffer: 1 << 30 });
-  run('ssh', [...ssh, `mkdir -p '${c.dir}' && cd '${c.dir}' && find . -mindepth 1 -maxdepth 1 ! -name src-tauri -exec rm -rf {} + && { [ ! -d src-tauri ] || find src-tauri -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +; } && tar -xf -`], { stdio: ['pipe', 'inherit', 'inherit'], input: archive });
-  run('ssh', [...ssh, `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; cd '${c.dir}/src-tauri' && cargo tauri build --runner cargo-xwin --target ${CIBLE} --bundles nsis`]);
+  run('ssh', [...ssh, `mkdir -p '${c.dir}' && cd '${c.dir}' && find . -mindepth 1 -maxdepth 1 ! -name src-tauri -exec rm -rf {} + && { [ ! -d src-tauri ] || find src-tauri -mindepth 1 -maxdepth 1 ! -name 'target*' -exec rm -rf {} +; } && tar -xf -`], { stdio: ['pipe', 'inherit', 'inherit'], input: archive });
+  if (linux) run('ssh', [...ssh, `cd '${c.dir}' && bash tools/linux/dans-image.sh 'cargo tauri build --bundles appimage'`]);
+  else run('ssh', [...ssh, `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0; cd '${c.dir}/src-tauri' && cargo tauri build --runner cargo-xwin --target ${CIBLE} --bundles nsis`]);
   const octets = run('ssh', [...ssh, `cat '${c.dir}/${produit}'`], { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 30 });
   fs.writeFileSync(path.join(dist, exe), octets);
 } else {
@@ -91,23 +103,23 @@ fs.writeFileSync(path.join(dist, `${exe}.sig`), signature.toString('base64'));
 
 // Format d'electron-updater, lu aussi par le launcher : les anciennes versions passent par la.
 // Les nouveautes y voyagent (releaseNotes) : le launcher les montre avant d'installer.
-fs.writeFileSync(path.join(dist, 'latest.yml'), [
+fs.writeFileSync(path.join(dist, ANNONCE), [
   `version: ${version}`, 'files:', `  - url: ${exe}`, `    sha512: ${empreinte}`, `    size: ${buf.length}`,
   `path: ${exe}`, `sha512: ${empreinte}`, 'releaseNotes: |', ...entry.items.map((i) => `  - ${i}`), `releaseDate: '${new Date().toISOString()}'`, '',
 ].join('\n'));
 console.log(`Construit et signe : dist/${exe} (${(buf.length / 1048576).toFixed(1)} Mio)`);
 if (aSec) process.exit(0);
 
-console.log('Envoi de l\'installateur');
+console.log(`Envoi de ${exe}`);
 run('scp', ['-q', path.join(dist, exe), path.join(dist, `${exe}.sig`), `${HOST}:${REMOTE}/`]);
 // Lien stable pour la page de telechargement du HUB ; puis menage des plus anciennes versions.
 run('ssh', [HOST, [
   `cd ${REMOTE}`,
-  `cp -f '${exe}' Launcher-HUB-du-RP-setup.exe`,
-  `ls -t Launcher-HUB-du-RP-*-setup.exe | tail -n +${KEEP + 1} | while read f; do rm -f "$f" "$f.blockmap" "$f.sig"; done`,
+  `cp -f '${exe}' ${STABLE}`,
+  `ls -t Launcher-HUB-du-RP-*${linux ? '-x86_64.AppImage' : '-setup.exe'} | tail -n +${KEEP + 1} | while read f; do rm -f "$f" "$f.blockmap" "$f.sig"; done`,
 ].join(' && ')]);
 console.log('Annonce de la version');
-run('scp', ['-q', path.join(dist, 'latest.yml'), `${HOST}:${REMOTE}/latest.yml`]);
-const check = await fetch(`${PUBLIC}/latest.yml`, { cache: 'no-store' }).then((r) => r.text());
-if (!check.includes(`version: ${version}`)) throw new Error('latest.yml en ligne ne porte pas la nouvelle version');
-console.log(`Version ${version} en ligne.\nTelechargement direct : ${PUBLIC}/Launcher-HUB-du-RP-setup.exe`);
+run('scp', ['-q', path.join(dist, ANNONCE), `${HOST}:${REMOTE}/${ANNONCE}`]);
+const check = await fetch(`${PUBLIC}/${ANNONCE}`, { cache: 'no-store' }).then((r) => r.text());
+if (!check.includes(`version: ${version}`)) throw new Error(`${ANNONCE} en ligne ne porte pas la nouvelle version`);
+console.log(`Version ${version} en ligne.\nTelechargement direct : ${PUBLIC}/${STABLE}`);

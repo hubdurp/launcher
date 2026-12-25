@@ -23,7 +23,7 @@ pub fn cle() -> Option<[u8; 32]> {
     let b64 = etat.get("os_crypt")?.get("encrypted_key")?.as_str()?;
     let blob = STANDARD.decode(b64).ok()?;
     let protege = blob.strip_prefix(b"DPAPI")?;
-    let clair = dpapi::dechiffrer(protege)?;
+    let clair = protection::dechiffrer(protege)?;
     clair.try_into().ok()
 }
 
@@ -35,10 +35,10 @@ pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<Stri
     if let Some(v) = stocke.get("volatil") {
         return VOLATILS.lock().unwrap_or_else(|e| e.into_inner()).get(v.as_str()?).cloned();
     }
-    // Ecrit par ce launcher : DPAPI direct, sans la cle de Chromium.
-    if let Some(d) = stocke.get("dpapi") {
+    // Ecrit par ce launcher : protection du systeme, sans la cle de Chromium.
+    if let Some(d) = stocke.get(protection::CHAMP) {
         let blob = STANDARD.decode(d.as_str()?).ok()?;
-        return String::from_utf8(dpapi::dechiffrer(&blob)?).ok();
+        return String::from_utf8(protection::dechiffrer(&blob)?).ok();
     }
     if stocke.contains_key("plain") {
         return None;
@@ -54,15 +54,15 @@ pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<Stri
     String::from_utf8(clair).ok()
 }
 
-/// Chiffre un jeton pour le store de ce launcher : DPAPI, lie au compte Windows
-/// du joueur (meme protection que `safeStorage`). Rien n'est ecrit en clair :
-/// sans DPAPI, le jeton reste en memoire (`volatil`) et ne survit pas a la session.
+/// Chiffre un jeton pour le store de ce launcher : DPAPI sous Windows, lie au
+/// compte du joueur ; cle du trousseau sous Linux (voir `linux.rs`). Rien n'est
+/// ecrit en clair : sans protection, le jeton reste en memoire (`volatil`).
 pub fn chiffrer(valeur: &str) -> Option<Value> {
     if valeur.is_empty() {
         return None;
     }
-    if let Some(blob) = dpapi::chiffrer(valeur.as_bytes()) {
-        return Some(serde_json::json!({ "dpapi": STANDARD.encode(blob) }));
+    if let Some(blob) = protection::chiffrer(valeur.as_bytes()) {
+        return Some(serde_json::json!({ protection::CHAMP: STANDARD.encode(blob) }));
     }
     let id: String = (0..16).map(|_| format!("{:02x}", rand::random::<u8>())).collect();
     VOLATILS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), valeur.to_string());
@@ -70,7 +70,8 @@ pub fn chiffrer(valeur: &str) -> Option<Value> {
 }
 
 #[cfg(windows)]
-mod dpapi {
+mod protection {
+    pub const CHAMP: &str = "dpapi";
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB};
 
@@ -106,8 +107,27 @@ mod dpapi {
     }
 }
 
-#[cfg(not(windows))]
-mod dpapi {
+/// AES-256-GCM : nonce de 12 octets, puis le chiffre et son etiquette.
+#[cfg(target_os = "linux")]
+mod protection {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    pub const CHAMP: &str = "cle";
+
+    pub fn chiffrer(donnees: &[u8]) -> Option<Vec<u8>> {
+        let nonce: [u8; 12] = rand::random();
+        let chiffre = Aes256Gcm::new_from_slice(crate::linux::cle_jetons()?).ok()?.encrypt(Nonce::from_slice(&nonce), donnees).ok()?;
+        Some([nonce.as_slice(), &chiffre].concat())
+    }
+
+    pub fn dechiffrer(donnees: &[u8]) -> Option<Vec<u8>> {
+        let (nonce, chiffre) = donnees.split_at_checked(12)?;
+        Aes256Gcm::new_from_slice(crate::linux::cle_jetons()?).ok()?.decrypt(Nonce::from_slice(nonce), chiffre).ok()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+mod protection {
+    pub const CHAMP: &str = "dpapi";
     pub fn chiffrer(_: &[u8]) -> Option<Vec<u8>> {
         None
     }

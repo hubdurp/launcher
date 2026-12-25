@@ -1,6 +1,6 @@
 [package]
 name = "launcher-hub-du-rp"
-version = "0.3.0"
+version = "0.3.1"
 description = "Launcher Minecraft Fabric du Hub du RP"
 license = "GPL-3.0-only"
 edition = "2021"
@@ -51,6 +51,12 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_ProcessStatus",
   "Win32_Storage_FileSystem",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+# Trousseau de la session (GNOME Keyring, KWallet), en Rust pur : rien a installer chez le joueur.
+keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
+zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }
 
 [profile.release]
 # Taille de l'installateur : c'est une des raisons du passage a Tauri.

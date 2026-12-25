@@ -27,6 +27,16 @@ type R<T> = Result<T, String>;
 
 const CLE_MAJ: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMl5mLLfLCd0nI/78iNVGqgXSK79u27QWJgJgrBfo+PQ=\n-----END PUBLIC KEY-----";
 const FLUX_MAJ: &str = "https://hubdurp.fr/dl/launcher";
+/// Une annonce par systeme : les versions ne sortent pas forcement le meme jour.
+#[cfg(not(target_os = "linux"))]
+const ANNONCE: &str = "latest.yml";
+#[cfg(target_os = "linux")]
+const ANNONCE: &str = "latest-linux.yml";
+/// Seule extension acceptee pour le fichier annonce.
+#[cfg(not(target_os = "linux"))]
+const FICHIER_ADMIS: &str = r"^[\w.-]+\.exe$";
+#[cfg(target_os = "linux")]
+const FICHIER_ADMIS: &str = r"^[\w.-]+\.AppImage$";
 /// Une version publiee doit arriver dans la soiree, pas le lendemain.
 const VERIFIER_TOUTES_LES: u64 = 30;
 
@@ -56,6 +66,11 @@ fn cle_maj() -> String {
 
 /// En developpement, seulement sur demande (`isPackaged` sous Electron).
 fn actif() -> bool {
+    // Hors AppImage (paquet d'une distribution, compilation maison), rien a remplacer.
+    #[cfg(target_os = "linux")]
+    if crate::linux::appimage().is_none() {
+        return false;
+    }
     !cfg!(debug_assertions) || essai()
 }
 
@@ -179,7 +194,7 @@ fn verifier_signature(message: &[u8], signature: &[u8], pem: &str) -> bool {
 
 /// L'installateur : signe hors serveur, sur la version et l'empreinte SHA-512.
 async fn verifier_installateur(version: &str, nom: &str, fichier: &Path) -> R<()> {
-    if !regex::Regex::new(r"^[\w.-]+\.exe$").unwrap().is_match(nom) {
+    if !regex::Regex::new(FICHIER_ADMIS).unwrap().is_match(nom) {
         return Err("installateur inconnu".into());
     }
     let res = net::client().get(format!("{}/{nom}.sig", flux())).header("Cache-Control", "no-store").timeout(Duration::from_secs(15)).send().await.map_err(|e| net::texte_reqwest(&e))?;
@@ -271,12 +286,12 @@ async fn telecharger(app: &AppHandle, d: Derniere) {
 }
 
 async fn telecharger_fichier(app: &AppHandle, d: &Derniere) -> R<PathBuf> {
-    if !regex::Regex::new(r"^[\w.-]+\.exe$").unwrap().is_match(&d.fichier) {
+    if !regex::Regex::new(FICHIER_ADMIS).unwrap().is_match(&d.fichier) {
         return Err("nom d'installateur invalide".into());
     }
     let dest = dossier_attente().join(&d.fichier);
     tokio::fs::create_dir_all(dossier_attente()).await.map_err(|e| net::texte_io(&e))?;
-    let tmp = dest.with_extension("exe.part");
+    let tmp = dossier_attente().join(format!("{}.part", d.fichier));
     let res = net::client().get(format!("{}/{}", flux(), d.fichier)).send().await.map_err(|e| net::texte_reqwest(&e))?;
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status().as_u16()));
@@ -313,7 +328,7 @@ async fn telecharger_fichier(app: &AppHandle, d: &Derniere) -> R<PathBuf> {
 
 /// Cherche une version plus recente ; la telecharge en fond. `true` si elle existe.
 async fn chercher(app: &AppHandle) -> R<bool> {
-    let res = net::client().get(format!("{}/latest.yml", flux())).header("Cache-Control", "no-store").timeout(Duration::from_secs(30)).send().await.map_err(|e| net::texte_reqwest(&e))?;
+    let res = net::client().get(format!("{}/{ANNONCE}", flux())).header("Cache-Control", "no-store").timeout(Duration::from_secs(30)).send().await.map_err(|e| net::texte_reqwest(&e))?;
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status().as_u16()));
     }
@@ -413,8 +428,19 @@ pub fn a_la_sortie(app: &AppHandle) {
         return;
     }
     let Some(f) = FICHIER_PRET.lock().unwrap().clone() else { return };
+    #[cfg(target_os = "linux")]
+    match crate::linux::remplacer(&f, relance) {
+        Ok(()) => journal::write("maj", &format!("AppImage remplacee ({})", if relance { "avec relance" } else { "a la fermeture" })),
+        Err(e) => journal::write("maj", &format!("AppImage non remplacee : {}", net::texte_io(&e))),
+    }
+    #[cfg(not(target_os = "linux"))]
+    lancer_installateur(&f, relance);
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lancer_installateur(f: &Path, relance: bool) {
     // Silencieux ; `/UPDATE` installe par-dessus sans demander ; `/R` relance l'application.
-    let mut c = std::process::Command::new(&f);
+    let mut c = std::process::Command::new(f);
     c.args(["/S", "/UPDATE"]);
     if relance {
         c.arg("/R");

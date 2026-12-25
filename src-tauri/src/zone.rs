@@ -17,6 +17,11 @@ static QUITTER: AtomicBool = AtomicBool::new(false);
 static ZONE: Mutex<Option<TrayIcon>> = Mutex::new(None);
 
 fn zone_voulue(app: &AppHandle) -> bool {
+    // GNOME n'a pas de zone de notification : y ranger la fenetre la ferait disparaitre.
+    #[cfg(target_os = "linux")]
+    if !crate::linux::zone_presente() {
+        return false;
+    }
     etat::reglages(&ctx(app)).get("zone") == Some(&Value::Bool(true))
 }
 
@@ -143,7 +148,12 @@ pub fn maj_demarrage(app: &AppHandle) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn maj_demarrage(app: &AppHandle) {
+    crate::linux::demarrage(etat::reglages(&ctx(app)).get("demarrage") == Some(&Value::Bool(true)));
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn maj_demarrage(_app: &AppHandle) {}
 
 /* ---------------------------------------------------------- notification */

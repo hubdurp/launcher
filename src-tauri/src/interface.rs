@@ -21,6 +21,13 @@ pub const ORIGINE: &str = "http://hub.localhost";
 #[cfg(not(windows))]
 pub const ORIGINE: &str = "hub://localhost";
 
+/// L'adresse est-elle celle de notre interface ? Compare schema, hote et port :
+/// `Url::origin()` rend une origine opaque pour un schema inconnu comme `hub:`.
+pub fn est_interface(u: &tauri::Url) -> bool {
+    let hote = u.host_str().unwrap_or("");
+    u.port().is_none() && u.username().is_empty() && format!("{}://{hote}", u.scheme()) == ORIGINE
+}
+
 pub fn adresse_accueil() -> String {
     format!("{ORIGINE}/index.html")
 }

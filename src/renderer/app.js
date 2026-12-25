@@ -1,6 +1,8 @@
 'use strict';
 const api = window.launcher;
 const $ = (id) => document.getElementById(id);
+// L'interface est la meme partout : seuls quelques libelles nomment le systeme.
+const WINDOWS = /Windows/.test(navigator.userAgent);
 
 let state = null;
 let selected = null;
@@ -2973,7 +2975,7 @@ function askShare() {
   };
   box.hidden = false;
   text.className = '';
-  text.textContent = 'Le journal reste en ligne 30 jours sur hubdurp.fr. Toute personne qui a le lien peut le lire. Les jetons de connexion et ton nom de session Windows en sont retirés.';
+  text.textContent = 'Le journal reste en ligne 30 jours sur hubdurp.fr. Toute personne qui a le lien peut le lire. Les jetons de connexion et ton nom de session en sont retirés.';
   const envoyer = bouton('Envoyer', 'home-btn', async () => {
     envoyer.disabled = true;
     envoyer.textContent = 'Envoi…';
@@ -3857,7 +3859,7 @@ function renderAppearance() {
   const couleur = (k, label) => `<label class="color-row"><span>${label}</span><input type="color" data-k="${k}" value="${cur[k]}" /></label>`;
   const curseur = (k, label, min, max, unit) => `<label class="range-row"><span>${label}<output id="th-${k}">${cur[k]}${unit}</output></span><input type="range" aria-label="${label}" data-k="${k}" data-unit="${unit}" min="${min}" max="${max}" value="${cur[k]}" /></label>`;
   box.innerHTML = `
-    <div class="settings-card"><div><strong>Mode</strong></div>${seg('mode', mode, [['defaut', 'Sombre'], ['clair', 'Clair'], ['systeme', 'Comme Windows']])}</div>
+    <div class="settings-card"><div><strong>Mode</strong></div>${seg('mode', mode, [['defaut', 'Sombre'], ['clair', 'Clair'], ['systeme', WINDOWS ? 'Comme Windows' : 'Comme le système']])}</div>
     <div class="settings-card"><div><strong>Taille du texte</strong></div>${segTexte()}</div>
     <h3 class="settings-subtitle">Thèmes</h3>
     <div class="theme-grid">${[...T.PRESETS, ...(perso ? [perso] : [])].map(carte).join('')}</div>
@@ -4142,8 +4144,8 @@ function renderNotifsPanel() {
   const p = notifPrefs();
   const lib = orderedInstances();
   $('panel-notifs').innerHTML = `
-    <div class="settings-card"><div><strong>Alertes du launcher et de Windows</strong></div><button class="ghost small" id="notifTest">Tester la notification</button></div>
-    ${ligneReglage('Notifications du bureau Windows', '', interrupteur('nBureau', p.bureau))}
+    <div class="settings-card"><div><strong>Alertes du launcher et du bureau</strong></div><button class="ghost small" id="notifTest">Tester la notification</button></div>
+    ${ligneReglage('Notifications du bureau', '', interrupteur('nBureau', p.bureau))}
     ${ligneReglage('Mises à jour des serveurs', '', interrupteur('nMajs', p.majs))}
     ${ligneReglage('Annonces et événements', '', interrupteur('nAnnonces', p.annonces))}
     ${ligneReglage('Demandes d’amis', '', interrupteur('nAmis', p.amis))}
@@ -4623,7 +4625,7 @@ function renderCloche() {
     <div class="cl-head"><strong>Notifications</strong><button class="cl-clear" id="clClear">Effacer</button></div>
     <div class="cl-tabs">${filtres.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === clocheFiltre}" class="${k === clocheFiltre ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="cl-list">${liste.length ? liste.map((n) => `<button class="cl-item${n.lue ? '' : ' neuf'}" data-id="${esc(n.id)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icone[n.genre] || icone.systeme}</svg><span class="cl-tx"><b>${esc(n.titre)}</b><small>${esc(n.texte)}</small></span><time>${esc(quand(n.at))}</time></button>`).join('') : '<p class="cl-empty">Rien de neuf</p>'}</div>
-    <div class="cl-foot"><span>Aussi sur le bureau de Windows</span><button id="clPrefs">Régler les notifications</button></div>`; });
+    <div class="cl-foot"><span>Aussi sur le bureau</span><button id="clPrefs">Régler les notifications</button></div>`; });
   box.onclick = (e) => e.stopPropagation();
   for (const b of box.querySelectorAll('[data-f]')) b.onclick = () => { clocheFiltre = b.dataset.f; renderCloche(); };
   for (const b of box.querySelectorAll('.cl-item')) {
@@ -4892,7 +4894,7 @@ async function renderGeneralExtra() {
   const r = await api.getSettings?.().catch(() => null) || {};
   box.innerHTML = `
     ${ligneReglage('Garder dans la zone de notification', '', interrupteur('gZone', r.zone))}
-    ${ligneReglage('Démarrer avec Windows', '', interrupteur('gDemarrage', r.demarrage))}`;
+    ${ligneReglage(WINDOWS ? 'Démarrer avec Windows' : 'Démarrer avec la session', '', interrupteur('gDemarrage', r.demarrage))}`;
   $('gZone').onchange = async (e) => { await api.setSettings({ zone: e.target.checked, ...(e.target.checked ? {} : { demarrage: false }) }); renderGeneralExtra(); };
   $('gDemarrage').onchange = async (e) => { await api.setSettings({ demarrage: e.target.checked }); renderGeneralExtra(); };
 }

@@ -54,19 +54,28 @@ pub struct Installation {
 /// Dossiers de jeu des autres installations de Minecraft sur ce PC.
 /// `others` : (id, nom, dossier) des autres serveurs de ce launcher.
 pub fn installations(others: &[(String, String, PathBuf)]) -> Vec<Installation> {
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"));
+    #[cfg(not(target_os = "linux"))]
+    let (home, appdata) = {
+        let h = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        let a = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| h.join("AppData").join("Roaming"));
+        (h, a)
+    };
+    #[cfg(target_os = "linux")]
+    let (home, appdata) = (crate::linux::maison(), crate::linux::donnees());
     let mut found = vec![];
     let mut add = |key: String, label: String, dir: PathBuf| found.push(Installation { key, label, dir });
     for (id, name, dir) in others {
         add(format!("hub:{id}"), format!("{name} (ce launcher)"), dir.clone());
     }
-    add("minecraft".into(), "Launcher Minecraft officiel".into(), appdata.join(".minecraft"));
-    let groups: [(&str, &str, PathBuf, &[&str]); 4] = [
+    add("minecraft".into(), "Launcher Minecraft officiel".into(), if cfg!(target_os = "linux") { home.join(".minecraft") } else { appdata.join(".minecraft") });
+    let groups: [(&str, &str, PathBuf, &[&str]); 6] = [
         ("modrinth", "Modrinth", appdata.join("ModrinthApp").join("profiles"), &[""]),
         ("modrinth-old", "Modrinth", appdata.join("com.modrinth.theseus").join("profiles"), &[""]),
         ("curseforge", "CurseForge", home.join("curseforge").join("minecraft").join("Instances"), &[""]),
         ("prism", "Prism Launcher", appdata.join("PrismLauncher").join("instances"), &[".minecraft", "minecraft"]),
+        // Versions Flatpak, sous Linux ; ailleurs ces dossiers n'existent pas.
+        ("prism-flatpak", "Prism Launcher", home.join(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances"), &[".minecraft", "minecraft"]),
+        ("modrinth-flatpak", "Modrinth", home.join(".var/app/com.modrinth.ModrinthApp/data/ModrinthApp/profiles"), &[""]),
     ];
     for (key, label, parent, subs) in groups {
         for name in dirs(&parent) {

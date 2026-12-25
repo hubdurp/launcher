@@ -185,7 +185,12 @@ fn memoire_totale() -> u64 {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn memoire_totale() -> u64 {
+    crate::linux::memoire_totale()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn memoire_totale() -> u64 {
     0
 }

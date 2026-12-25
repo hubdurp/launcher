@@ -1,6 +1,6 @@
 # Launcher du Hub du RP
 
-Launcher Minecraft (Fabric) des serveurs du [Hub du RP](https://hubdurp.fr), pour Windows.
+Launcher Minecraft (Fabric) des serveurs du [Hub du RP](https://hubdurp.fr), pour Windows et Linux.
 
 Il installe Minecraft, Fabric et le contenu de chaque serveur (mods, configs, packs), garde le tout à jour et lance le jeu avec ton compte Microsoft.
 
@@ -10,7 +10,7 @@ Téléchargement : [hubdurp.fr/dl/launcher](https://hubdurp.fr/dl/launcher/Launc
 
 - Installe Minecraft et Fabric depuis les serveurs officiels de Mojang et de Fabric, avec contrôle de l'empreinte de chaque fichier.
 - Installe le contenu de chaque serveur depuis le Hub du RP, avec contrôle SHA-256 de chaque fichier.
-- Connecte ton compte Microsoft pour jouer. Les jetons sont chiffrés par Windows et ne sont jamais écrits en clair.
+- Connecte ton compte Microsoft pour jouer. Les jetons sont chiffrés (par Windows, ou avec une clé gardée par le trousseau de la session sous Linux) et ne sont jamais écrits en clair.
 - Gère les mods optionnels, tes mods perso (si le serveur les autorise), tes packs de textures et tes shaders.
 - Propose les mises à jour du launcher. Chaque installateur porte une signature Ed25519 vérifiée avant installation.
 
@@ -52,6 +52,8 @@ npm run dist
 `npm run dist` construit l'installateur dans `dist/`. Sans certificat, il n'est pas signé.
 
 Un launcher construit depuis les sources se connecte au Hub du RP comme la version officielle. Les serveurs restent réservés aux joueurs qui y ont accès.
+
+La version Linux est une AppImage, construite dans une image Docker : `bash tools/linux/dans-image.sh 'cargo tauri build --bundles appimage'`.
 
 ## Vérifier un installateur
 

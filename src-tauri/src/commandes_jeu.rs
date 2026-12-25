@@ -53,7 +53,7 @@ pub async fn logs_share(app: AppHandle, webview: Webview, id: String, key: Strin
     journal::write("info", &format!("journal « {} » de {id} partage : {url}", j["label"].as_str().unwrap_or("")));
     let _ = app.clipboard().write_text(url.clone());
     // Seule une page du HUB part vers le navigateur : `share` l'a deja verifie.
-    let _ = app.opener().open_url(url.clone(), None::<&str>);
+    let _ = crate::commandes::ouvrir_dehors(&app, &url);
     Ok(json!({ "url": url, "id": lien }))
 }
 
@@ -78,10 +78,7 @@ pub fn open_logs(app: AppHandle, webview: Webview) -> R<String> {
     expediteur_sur(&webview)?;
     let dir = root_dir().join("logs");
     std::fs::create_dir_all(&dir).map_err(|e| net::texte_io(&e))?;
-    Ok(match app.opener().open_path(dir.to_string_lossy(), None::<&str>) {
-        Ok(()) => String::new(),
-        Err(e) => e.to_string(),
-    })
+    Ok(crate::commandes::ouvrir_dehors(&app, &dir.to_string_lossy()).err().unwrap_or_default())
 }
 
 /* ------------------------------------------------------------ diagnostic */

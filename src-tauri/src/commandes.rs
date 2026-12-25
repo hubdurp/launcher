@@ -19,6 +19,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Webview};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+#[cfg(not(target_os = "linux"))]
 use tauri_plugin_opener::OpenerExt;
 
 type R<T> = Result<T, String>;
@@ -292,7 +293,9 @@ pub fn espace_libre(dir: &Path) -> Option<u64> {
     let ok = unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut libre, std::ptr::null_mut(), std::ptr::null_mut()) };
     (ok != 0).then_some(libre)
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use crate::linux::espace_libre;
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn espace_libre(_: &Path) -> Option<u64> {
     None
 }
@@ -746,13 +749,25 @@ pub async fn mods_remove(app: AppHandle, webview: Webview, id: String, file: Str
     mods_view(&c, &id).await
 }
 
+/// Lien ou dossier dans l'application du joueur. Sous Linux, sans les variables
+/// de l'AppImage : le navigateur chargerait nos bibliotheques et ne s'ouvrirait pas.
+pub fn ouvrir_dehors(app: &AppHandle, cible: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        crate::linux::ouvrir(cible).map_err(|e| net::texte_io(&e))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let o = app.opener();
+        if cible.starts_with("http") { o.open_url(cible, None::<&str>) } else { o.open_path(cible, None::<&str>) }.map_err(|e| e.to_string())
+    }
+}
+
 fn ouvrir_dossier(app: &AppHandle, dir: &Path) -> R<String> {
     std::fs::create_dir_all(dir).map_err(|e| net::texte_io(&e))?;
     // `shell.openPath` rend une chaine vide en cas de succes.
-    match app.opener().open_path(dir.to_string_lossy(), None::<&str>) {
-        Ok(()) => Ok(String::new()),
-        Err(e) => Ok(e.to_string()),
-    }
+    Ok(ouvrir_dehors(app, &dir.to_string_lossy()).err().unwrap_or_default())
 }
 
 #[tauri::command]
@@ -968,7 +983,7 @@ pub fn open_external(app: AppHandle, webview: Webview, url: Option<String>) -> R
         let l = u.to_lowercase();
         l.starts_with("http://") || l.starts_with("https://")
     }) {
-        let _ = app.opener().open_url(u, None::<&str>);
+        let _ = ouvrir_dehors(&app, &u);
     }
     Ok(())
 }

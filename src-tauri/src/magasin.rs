@@ -13,8 +13,18 @@ pub static PACK: &str = include_str!("../../config/pack.json");
 pub static NOUVEAUTES: &str = include_str!("../../src/nouveautes.json");
 
 /// Nom du dossier de donnees de la version installee, repris d'Electron (APP_ID).
+#[cfg(not(target_os = "linux"))]
 pub const APP_ID: &str = ".launcher-hub-du-rp";
+/// Le dossier parent, ~/.local/share, est deja cache.
+#[cfg(target_os = "linux")]
+pub const APP_ID: &str = "launcher-hub-du-rp";
 
+#[cfg(target_os = "linux")]
+pub fn appdata() -> PathBuf {
+    crate::linux::donnees()
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn appdata() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default()
 }
@@ -23,8 +33,15 @@ pub fn appdata() -> PathBuf {
 ///
 /// On ne le deplace jamais et on ne le change pas : la cle qui chiffre les
 /// jetons y est rangee (voir secret.rs), et la version Electron y lit ses comptes.
+#[cfg(not(target_os = "linux"))]
 pub fn user_data() -> PathBuf {
     appdata().join("launcher")
+}
+
+/// Aucune version Electron n'a existe sous Linux : l'emplacement habituel des reglages.
+#[cfg(target_os = "linux")]
+pub fn user_data() -> PathBuf {
+    crate::linux::reglages()
 }
 
 /// Fichier d'electron-store de la version installee. `LAUNCHER_STORE` permet de

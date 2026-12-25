@@ -168,6 +168,10 @@ pub async fn extract_zip(zip_path: PathBuf, dest: PathBuf, only: Option<HashSet<
             on_extract(k + 1, n);
             let mut e = z.by_index(k).map_err(|e| Erreur::new(format!("archive illisible : {e}")))?;
             let nom = e.name().to_string();
+            // Memes refus partout : sous Linux, « ..\\x » et « C:x » sont de simples noms de fichier.
+            if !cfg!(windows) && nom.contains(['\\', ':']) {
+                continue;
+            }
             let Some(rel) = e.enclosed_name() else { continue };
             let cible = dest.join(rel);
             if !cible.starts_with(&dest) || cible == dest {

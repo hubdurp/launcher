@@ -12,7 +12,6 @@ use crate::{expediteur_sur, hub, journal, magasin, net, pair, secret, PRINCIPALE
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Webview};
-use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Notify;
 
 type R<T> = Result<T, String>;
@@ -24,7 +23,7 @@ static MICROSOFT: Mutex<Option<Arc<Notify>>> = Mutex::new(None);
 fn ouvrir_lien(app: &AppHandle, url: &str) {
     let l = url.to_lowercase();
     if l.starts_with("https://") || l.starts_with("http://") {
-        let _ = app.opener().open_url(url, None::<&str>);
+        let _ = crate::commandes::ouvrir_dehors(app, url);
     } else {
         journal::write("info", &format!("lien refuse : {}", url.chars().take(60).collect::<String>()));
     }

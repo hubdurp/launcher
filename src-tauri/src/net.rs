@@ -48,7 +48,8 @@ impl From<std::io::Error> for Erreur {
 /// Message d'une erreur disque avec son code a la Node (EPERM, ENOSPC...) :
 /// le guide des erreurs s'en sert pour conseiller le joueur.
 pub fn texte_io(e: &std::io::Error) -> String {
-    let code = match e.raw_os_error() {
+    // Codes de Windows : sous Linux, les memes nombres veulent dire autre chose.
+    let code = match e.raw_os_error().filter(|_| cfg!(windows)) {
         Some(5) => "EPERM",
         Some(32) | Some(33) => "EBUSY",
         Some(39) | Some(112) => "ENOSPC",

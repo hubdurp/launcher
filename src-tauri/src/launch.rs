@@ -282,8 +282,15 @@ pub fn launch(java_bin: &Path, cwd: &Path, args: Vec<String>, vigie: bool, rappe
     let mut c = tokio::process::Command::new(java_bin);
     c.args(&args).current_dir(cwd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     // Hors vigie, l'environnement du joueur passe tel quel, comme avant.
+    #[cfg(not(target_os = "linux"))]
+    let env = || std::env::vars_os();
+    // Le jeu ne doit pas heriter des bibliotheques de l'AppImage.
+    #[cfg(target_os = "linux")]
+    let env = crate::linux::env_propre;
+    #[cfg(target_os = "linux")]
+    c.env_clear().envs(env());
     if vigie {
-        c.env_clear().envs(game_env(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))));
+        c.env_clear().envs(game_env(env().into_iter().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))));
     }
     // Pas de fenetre de console derriere le jeu ; sa propre fenetre n'en depend pas.
     #[cfg(windows)]
