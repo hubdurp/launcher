@@ -7,6 +7,11 @@
     "icon": ["../build/icon-linux.png"],
     "category": "Game",
     "shortDescription": "Les serveurs roleplay du HUB",
-    "linux": { "appimage": { "bundleMediaFramework": false } }
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false,
+        "files": { "/usr/lib/libfreetype.so.6": "/usr/lib/x86_64-linux-gnu/libfreetype.so.6" }
+      }
+    }
   }
 }
