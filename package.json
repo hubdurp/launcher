@@ -14,11 +14,11 @@
   "dependencies": {
     "adm-zip": "^0.6.1",
     "electron-store": "^8.2.0",
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^45.5.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "fr.hubdurp.launcher",
@@ -80,5 +80,12 @@
     ]
   },
   "license": "GPL-3.0-only",
-  "homepage": "https://hubdurp.fr"
+  "homepage": "https://hubdurp.fr",
+  "overrides": {
+    "tar": "^8.0.2",
+    "semver@^7.0.0": "^7.8.6",
+    "semver@~7.7.3": "^7.8.6",
+    "minimatch@^9.0.0": "^11.0.8",
+    "minimatch@^10.0.0": "^11.0.8"
+  }
 }

@@ -167,9 +167,11 @@ pub async fn extract_zip(zip_path: PathBuf, dest: PathBuf, only: Option<HashSet<
         for k in 0..n {
             on_extract(k + 1, n);
             let mut e = z.by_index(k).map_err(|e| Erreur::new(format!("archive illisible : {e}")))?;
-            let nom = e.name().to_string();
-            // Memes refus partout : sous Linux, « ..\\x » et « C:x » sont de simples noms de fichier.
-            if !cfg!(windows) && nom.contains(['\\', ':']) {
+            // Nom illisible : fichier ignore, la relecture du manifeste le retelechargera.
+            let Ok(nom) = e.name().map(|n| n.into_owned()) else { continue };
+            // Memes refus partout : sous Linux, « ..\\x » et « C:x » sont de simples noms de fichier,
+            // et `enclosed_name` rend un chemin absolu relatif au lieu de le refuser.
+            if nom.starts_with(['/', '\\']) || nom.contains(':') || (!cfg!(windows) && nom.contains('\\')) {
                 continue;
             }
             let Some(rel) = e.enclosed_name() else { continue };
