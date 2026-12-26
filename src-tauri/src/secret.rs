@@ -55,7 +55,7 @@ pub fn dechiffrer(cle: Option<&[u8; 32]>, stocke: Option<&Value>) -> Option<Stri
 }
 
 /// Chiffre un jeton pour le store de ce launcher : DPAPI sous Windows, lie au
-/// compte du joueur ; cle du trousseau sous Linux (voir `linux.rs`). Rien n'est
+/// compte du joueur ; cle du trousseau sous Linux et macOS (voir `unix.rs`). Rien n'est
 /// ecrit en clair : sans protection, le jeton reste en memoire (`volatil`).
 pub fn chiffrer(valeur: &str) -> Option<Value> {
     if valeur.is_empty() {
@@ -108,32 +108,20 @@ mod protection {
 }
 
 /// AES-256-GCM : nonce de 12 octets, puis le chiffre et son etiquette.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod protection {
     use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
     pub const CHAMP: &str = "cle";
 
     pub fn chiffrer(donnees: &[u8]) -> Option<Vec<u8>> {
         let nonce: [u8; 12] = rand::random();
-        let chiffre = Aes256Gcm::new_from_slice(crate::linux::cle_jetons()?).ok()?.encrypt(Nonce::from_slice(&nonce), donnees).ok()?;
+        let chiffre = Aes256Gcm::new_from_slice(crate::unix::cle_jetons()?).ok()?.encrypt(Nonce::from_slice(&nonce), donnees).ok()?;
         Some([nonce.as_slice(), &chiffre].concat())
     }
 
     pub fn dechiffrer(donnees: &[u8]) -> Option<Vec<u8>> {
         let (nonce, chiffre) = donnees.split_at_checked(12)?;
-        Aes256Gcm::new_from_slice(crate::linux::cle_jetons()?).ok()?.decrypt(Nonce::from_slice(nonce), chiffre).ok()
-    }
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-mod protection {
-    pub const CHAMP: &str = "dpapi";
-    pub fn chiffrer(_: &[u8]) -> Option<Vec<u8>> {
-        None
-    }
-
-    pub fn dechiffrer(_: &[u8]) -> Option<Vec<u8>> {
-        None
+        Aes256Gcm::new_from_slice(crate::unix::cle_jetons()?).ok()?.decrypt(Nonce::from_slice(nonce), chiffre).ok()
     }
 }
 

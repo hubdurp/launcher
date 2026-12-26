@@ -8,6 +8,9 @@
 (() => {
   const KEY = 'hub.theme';
 
+  // Avant le premier affichage : macOS pose ses pastilles sur la barre du haut.
+  document.documentElement.classList.toggle('mac', /Macintosh/.test(navigator.userAgent));
+
   /* Themes proposes au joueur ; le studio permet de les retoucher. */
   const PRESETS = [
     // En tete : le theme de depart, et le repli de tout theme inconnu.

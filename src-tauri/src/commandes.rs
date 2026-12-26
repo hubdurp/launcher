@@ -252,7 +252,7 @@ pub async fn instance_uninstall(app: AppHandle, webview: Webview, id: String, op
                 continue;
             }
             // Corbeille indisponible : on garde plutot que d'effacer.
-            if trash::delete(&p).is_err() {
+            if corbeille(&p).is_err() {
                 return Ok(json!({ "ok": false, "erreur": format!("Impossible de mettre {nom} à la corbeille") }));
             }
             continue;
@@ -293,12 +293,8 @@ pub fn espace_libre(dir: &Path) -> Option<u64> {
     let ok = unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut libre, std::ptr::null_mut(), std::ptr::null_mut()) };
     (ok != 0).then_some(libre)
 }
-#[cfg(target_os = "linux")]
-pub use crate::linux::espace_libre;
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn espace_libre(_: &Path) -> Option<u64> {
-    None
-}
+#[cfg(unix)]
+pub use crate::unix::espace_libre;
 
 /// Avancement sur l'icone de la barre des taches : on peut faire autre chose en attendant.
 pub fn barre_des_taches(app: &AppHandle, valeur: f64, mode: tauri::window::ProgressBarStatus) {
@@ -743,10 +739,24 @@ pub async fn mods_remove(app: AppHandle, webview: Webview, id: String, file: Str
     let c = ctx(&app);
     pas_en_jeu(&c, &id)?;
     let cible = mods::custom_file(&layout(&id).instance, &file)?;
-    if trash::delete(&cible).is_err() {
+    if corbeille(&cible).is_err() {
         let _ = std::fs::remove_file(&cible);
     }
     mods_view(&c, &id).await
+}
+
+/// Corbeille du systeme. Sous macOS, sans passer par le Finder : il demanderait au
+/// joueur le droit d'etre pilote par le launcher.
+fn corbeille(f: &Path) -> Result<(), trash::Error> {
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        let mut c = trash::TrashContext::default();
+        c.set_delete_method(DeleteMethod::NsFileManager);
+        c.delete(f)
+    }
+    #[cfg(not(target_os = "macos"))]
+    trash::delete(f)
 }
 
 /// Lien ou dossier dans l'application du joueur. Sous Linux, sans les variables
@@ -896,7 +906,7 @@ pub async fn packs_remove(app: AppHandle, webview: Webview, id: String, kind: St
     if install::fichiers_du_pack(&id).contains(&format!("{}/{nom}", packs::kind_dir(&kind)?.0)) {
         return Err("Ce pack vient du modpack : il reviendrait au prochain lancement".into());
     }
-    if trash::delete(&cible).is_err() {
+    if corbeille(&cible).is_err() {
         return Err("Pack en cours d’utilisation : ferme le jeu, puis réessaie".into());
     }
     packs_view(&id, &kind).await

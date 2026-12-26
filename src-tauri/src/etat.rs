@@ -190,9 +190,9 @@ fn memoire_totale() -> u64 {
     crate::linux::memoire_totale()
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
 fn memoire_totale() -> u64 {
-    0
+    crate::mac::memoire_totale()
 }
 
 pub fn ram_plafond() -> f64 {

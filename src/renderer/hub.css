@@ -137,6 +137,9 @@ html.theme-clair .tb-brand img { background: none; }
 .st-dot { left: 22px; top: 22px; width: 10px; height: 10px; }
 .win-ctl { padding: 0 8px 0 6px; gap: 0; }
 .win-btn { width: 38px; height: 34px; }
+/* macOS : les pastilles du systeme, a gauche, remplacent les trois boutons. */
+.mac .win-ctl { display: none; }
+.mac .topbar { padding: 0 8px 0 86px; }
 
 /* ---------- Barre laterale */
 .app { grid-template-rows: minmax(0, 1fr) var(--foot); }

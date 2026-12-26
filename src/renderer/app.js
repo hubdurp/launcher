@@ -3,6 +3,9 @@ const api = window.launcher;
 const $ = (id) => document.getElementById(id);
 // L'interface est la meme partout : seuls quelques libelles nomment le systeme.
 const WINDOWS = /Windows/.test(navigator.userAgent);
+const MAC = /Macintosh/.test(navigator.userAgent);
+const PC = MAC ? 'Mac' : 'PC';
+const RECHERCHE = MAC ? '⌘ K' : 'Ctrl K';
 
 let state = null;
 let selected = null;
@@ -12,6 +15,11 @@ init();
 
 async function init() {
   // La fenetre se deplace, se reduit et se ferme avant meme que l'etat soit lu.
+  if (MAC) {
+    document.querySelectorAll('.tb-search kbd, .palette-foot span:last-child').forEach((e) => { e.textContent = RECHERCHE; });
+    $('btnSearch').title = `Recherche rapide (${RECHERCHE})`;
+    $('groupePC').textContent = 'Jeu et Mac';
+  }
   $('btnMin').onclick = () => api.minimize();
   $('btnMax').onclick = () => api.toggleMaximize();
   $('btnClose').onclick = () => api.close();
@@ -33,7 +41,7 @@ async function init() {
   $('ram').max = ceiling;
   $('ram').value = Math.min(state.ram.max, ceiling);
   $('ramValue').textContent = `${$('ram').value} Go`;
-  $('ramHint').textContent = `Ton PC : ${state.totalRamGb || '?'} Go · conseillé : 6 à 8 Go`;
+  $('ramHint').textContent = `Ton ${PC} : ${state.totalRamGb || '?'} Go · conseillé : 6 à 8 Go`;
 
   // Deux ecrans de connexion possibles : le hub (Discord) en production, le
   // couple fixe en developpement tant qu'aucun serveur n'est joignable.
@@ -743,7 +751,7 @@ async function openImport() {
   try { sources = (await api.optionSources(id)) || []; } catch { /* liste vide : le message le dit */ }
   if (selected?.id !== id || $('importBox').hidden) return;
   if (!sources.length) {
-    note.textContent = 'Aucune autre installation de Minecraft trouvée sur ce PC.';
+    note.textContent = `Aucune autre installation de Minecraft trouvée sur ce ${PC}.`;
     return;
   }
   note.textContent = 'Reprendre touches, souris, champ de vision, volumes et langue depuis :';
@@ -2705,7 +2713,7 @@ async function loadPackSources(kind) {
   sel.value = list.some((s) => s.key === keep) ? keep : '';
   $('packsImportHint').textContent = list.length
     ? `Copie depuis ce launcher, Minecraft, Modrinth, CurseForge ou Prism`
-    : `Aucune autre installation avec des ${packWord(kind)} sur ce PC.`;
+    : `Aucune autre installation avec des ${packWord(kind)} sur ce ${PC}.`;
   showPackSource();
 }
 
@@ -3976,7 +3984,7 @@ function openOnboarding(etape) {
       h: 'C’est prêt',
       p: '',
       c: ligne('Afficher mon statut sur Discord', '', `<label class="switch"><input type="checkbox" id="onbDiscord" aria-label="Afficher mon statut sur Discord" ${$('discordPresence').checked ? 'checked' : ''} /><span></span></label>`)
-        + ligne('Recherche rapide', '', '<kbd>Ctrl K</kbd>'),
+        + ligne('Recherche rapide', '', `<kbd>${RECHERCHE}</kbd>`),
       next: 'Voir les serveurs',
       alt: 'Faire la visite',
       altRun: () => { finirAccueil(false); startTour(); },
@@ -4023,7 +4031,7 @@ function openOnboarding(etape) {
 const VISITE = [
   ['.nav-list', 'Pages', 'Bibliothèque, Découverte, Amis, Compte, Actualités, Paramètres.'],
   ['.rail-lists', 'Tes serveurs', 'Favoris, puis récents.'],
-  ['#btnSearch', 'Recherche rapide', 'Ctrl K'],
+  ['#btnSearch', 'Recherche rapide', RECHERCHE],
   ['#btnAccount', 'Profil', 'Statut, comptes, déconnexion.'],
   ['#btnDrawer', 'Activité', 'Téléchargements et journal de la session.'],
   ['#homeServers', 'Bibliothèque', 'Tes serveurs, prêts à jouer.'],
@@ -4212,7 +4220,7 @@ async function renderMaterielPanel() {
   const legere = h.ramGb <= 8 || h.integrated || h.threads <= 4;
   const ligne = (k, v) => `<div class="kv-row"><span>${k}</span><b>${esc(v)}</b></div>`;
   $('panel-materiel').innerHTML = `
-    <div class="settings-card"><div><strong>Ce PC</strong></div><button class="home-btn" id="hwOptimise">Optimiser automatiquement</button></div>
+    <div class="settings-card"><div><strong>Ce ${PC}</strong></div><button class="home-btn" id="hwOptimise">Optimiser automatiquement</button></div>
     <div class="kv">${ligne('Processeur', `${h.cpu} (${h.threads} cœurs logiques)`)}${ligne('Carte graphique', h.gpu)}${ligne('Mémoire', `${h.ramGb} Go`)}${ligne('Espace disque libre', h.freeGb == null ? 'Inconnu' : `${h.freeGb} Go`)}${ligne('Mémoire conseillée pour le jeu', `${conseil} Go (réglage actuel : ${$('ram').value} Go)`)}${ligne('Shaders et horizon lointain', legere ? 'Déconseillés' : 'Supportés')}</div>
     <p class="settings-hint" id="hwNote"></p>`;
   $('hwOptimise').onclick = async () => {
@@ -4417,7 +4425,7 @@ async function renderJeuTab() {
   let corps = '';
   if (jeuSection === 'perf') {
     corps = `<h3 class="jeu-titre">Réglages de performance</h3>
-      <p class="pj-label">Préréglage PC</p>
+      <p class="pj-label">Préréglage ${PC}</p>
       <div class="pj-presets" id="jeuPreset">${[['leger', 'Basique'], ['equilibre', 'Équilibré'], ['eleve', 'Élevé'], ['perso', 'Personnalisé']].map(([k, l]) => `<button data-p="${k}" aria-pressed="${r.preset === k}">${l}</button>`).join('')}</div>
       ${curseur('jRam', 'Mémoire allouée', ram, plancher, max, (v) => `${v} Go (${v * 1024} Mo)`, [`Min ${plancher} Go`, `Conseillé ${conseil} Go`, `Plafond ${max} Go`])}
       ${curseur('jRender', 'Distance d’affichage', r.renderDistance, 2, 32, (v) => `${v} chunks`, ['2 chunks', '12 chunks', '32 chunks'])}
@@ -4893,7 +4901,7 @@ async function renderGeneralExtra() {
   if (!box) return;
   const r = await api.getSettings?.().catch(() => null) || {};
   box.innerHTML = `
-    ${ligneReglage('Garder dans la zone de notification', '', interrupteur('gZone', r.zone))}
+    ${ligneReglage(MAC ? 'Garder dans la barre des menus' : 'Garder dans la zone de notification', '', interrupteur('gZone', r.zone))}
     ${ligneReglage(WINDOWS ? 'Démarrer avec Windows' : 'Démarrer avec la session', '', interrupteur('gDemarrage', r.demarrage))}`;
   $('gZone').onchange = async (e) => { await api.setSettings({ zone: e.target.checked, ...(e.target.checked ? {} : { demarrage: false }) }); renderGeneralExtra(); };
   $('gDemarrage').onchange = async (e) => { await api.setSettings({ demarrage: e.target.checked }); renderGeneralExtra(); };

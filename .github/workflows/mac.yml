@@ -1,0 +1,77 @@
+# Application macOS universelle (Apple Silicon et Intel). Le SDK d'Apple ne
+# s'installe que sur un Mac : c'est la seule version construite par GitHub.
+# `npm run release -- --mac` recupere le resultat, le signe et le publie.
+name: macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac]
+
+permissions:
+  contents: read
+
+jobs:
+  construire:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
+      - name: Tests
+        run: cargo test --locked
+        working-directory: src-tauri
+      # Sans ces secrets, la signature est locale et macOS bloque la premiere ouverture.
+      - name: Signature d'Apple
+        env:
+          CERTIFICAT: ${{ secrets.APPLE_CERTIFICATE }}
+          MOT_DE_PASSE: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITE: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          COMPTE: ${{ secrets.APPLE_ID }}
+          CODE: ${{ secrets.APPLE_PASSWORD }}
+          EQUIPE: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$CERTIFICAT" ] || exit 0
+          {
+            echo "APPLE_CERTIFICATE=$(printf %s "$CERTIFICAT" | tr -d '\n')"
+            echo "APPLE_CERTIFICATE_PASSWORD=$MOT_DE_PASSE"
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITE"
+            echo "APPLE_ID=$COMPTE"
+            echo "APPLE_PASSWORD=$CODE"
+            echo "APPLE_TEAM_ID=$EQUIPE"
+          } >> "$GITHUB_ENV"
+      - name: Construction
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg -- --locked
+        working-directory: src-tauri
+      - name: Verification et archive de mise a jour
+        env:
+          COPYFILE_DISABLE: 1
+        run: |
+          version=$(node -p "require('./package.json').version")
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          app="macos/Launcher - Hub du RP.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/launcher-hub-du-rp"
+          mkdir -p "$RUNNER_TEMP/sortie"
+          tar -czf "$RUNNER_TEMP/sortie/Launcher-HUB-du-RP-$version-mac.tar.gz" -C macos "Launcher - Hub du RP.app"
+          cp dmg/*.dmg "$RUNNER_TEMP/sortie/Launcher-HUB-du-RP-$version.dmg"
+          # L'application doit s'ouvrir et rester ouverte.
+          export LAUNCHER_STORE="$RUNNER_TEMP/essai/config.json" LAUNCHER_DATA_DIR="$RUNNER_TEMP/essai/jeu"
+          mkdir -p "$LAUNCHER_DATA_DIR"
+          "$app/Contents/MacOS/launcher-hub-du-rp" > "$RUNNER_TEMP/essai/sortie.txt" 2>&1 & pid=$!
+          sleep 20
+          screencapture -x "$RUNNER_TEMP/essai/ecran.png" || true
+          kill -0 "$pid"
+          kill "$pid"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: essai
+          path: ${{ runner.temp }}/essai
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: ${{ runner.temp }}/sortie
+          if-no-files-found: error

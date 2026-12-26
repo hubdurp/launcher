@@ -32,6 +32,8 @@ mod journal;
 mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod mac;
 mod logs;
 mod partie;
 mod ping;
@@ -40,6 +42,8 @@ mod redact;
 mod secret;
 mod social;
 mod systeme;
+#[cfg(unix)]
+mod unix;
 mod zone;
 mod state;
 
@@ -219,7 +223,7 @@ fn barre_claire() -> bool {
     r != 0 || valeur == 1
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
 fn barre_claire() -> bool {
     true
 }
@@ -268,7 +272,6 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             PermissionKind::Notifications => PermissionResponse::Allow,
             _ => PermissionResponse::Deny,
         })
-        .decorations(false)
         .background_color(tauri::window::Color(0x0f, 0x11, 0x16, 0xff))
         // Montree au premier affichage de la page, comme `ready-to-show`.
         .visible(false)
@@ -283,6 +286,16 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 let _ = w.show();
             }
         });
+    // macOS garde ses trois pastilles, posees sur la barre de l'interface ; ailleurs,
+    // l'interface dessine ses boutons.
+    #[cfg(target_os = "macos")]
+    {
+        b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        b = b.decorations(false);
+    }
     if let Some(i) = icone() {
         b = b.icon(i)?;
     }
@@ -305,6 +318,9 @@ fn creer_fenetre(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let fenetre = w.as_ref().window();
     w.on_window_event(move |ev| match ev {
         WindowEvent::Resized(_) => envoyer_etat(&fenetre),
+        // La pastille rouge ne passe pas par `window_close` : meme rangement dans la zone.
+        #[cfg(target_os = "macos")]
+        WindowEvent::CloseRequested { api, .. } if zone::croix_range(fenetre.app_handle()) => api.prevent_close(),
         // Chaque fermeture laisse une trace : un launcher qui se ferme seul se retrouve ici.
         WindowEvent::CloseRequested { .. } => journal::write("info", "fermeture de la fenetre demandee"),
         WindowEvent::Destroyed => journal::write("info", "fenetre detruite"),
@@ -350,6 +366,10 @@ pub fn run() {
     let mut constructeur = tauri::Builder::default();
     if !cfg!(debug_assertions) && std::env::var_os("LAUNCHER_STORE").is_none() {
         constructeur = constructeur.plugin(tauri_plugin_single_instance::init(|app, _, _| zone::montrer(app, None)));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        constructeur = constructeur.menu(mac::menu);
     }
     constructeur
         .on_menu_event(|app, ev| zone::menu(app, ev.id().as_ref()))
@@ -487,6 +507,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("echec au demarrage du launcher")
         .run(|app, evenement| match evenement {
+            // Clic sur l'icone du Dock, fenetre rangee.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows: false, .. } => zone::montrer(app, None),
             tauri::RunEvent::ExitRequested { code, .. } => journal::write("info", &format!("sortie demandee, code {code:?}")),
             tauri::RunEvent::Exit => {
                 journal::write("info", "sortie");

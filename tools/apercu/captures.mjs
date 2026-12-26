@@ -1,6 +1,6 @@
 // Captures de l'interface, ecran par ecran, avec l'API factice.
 //
-//   node tools/apercu/captures.mjs <dossier de sortie> [filtre] [--renderer=<dossier>]
+//   node tools/apercu/captures.mjs <dossier de sortie> [filtre] [--renderer=<dossier>] [--mac]
 //
 // Pilote un Chrome sans fenetre par son protocole de debogage : aucune
 // dependance a installer. Releve aussi les erreurs de console de chaque ecran.
@@ -80,6 +80,7 @@ if (process.argv[1].endsWith('captures.mjs')) {
   // commun, d'ou une adresse d'hote differente par onglet (127.0.0.1, .2, .3...).
   await Promise.all(Array.from({ length: ONGLETS }, async (_, k) => {
     const p = await chrome.page();
+    if (args.includes('--mac')) await p.c('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)' });
     for (let suite = liste.shift(); suite; suite = liste.shift()) {
       const [[nom, scenario, geste, o = {}], [suffixe, [w, h]]] = suite;
       p.erreurs.length = 0;

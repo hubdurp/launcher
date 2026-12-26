@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<!-- Le jeu est lance par le launcher : macOS lui attribue la demande de micro. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Le chat vocal des serveurs utilise ton micro.</string>
+</dict>
+</plist>

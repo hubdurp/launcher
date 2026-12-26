@@ -5,9 +5,10 @@
 //   npm run release                construit, signe et publie
 //   npm run release -- --a-sec     construit et signe seulement (dossier dist/)
 //   npm run release -- --linux     la meme chose pour l'AppImage de Linux
+//   npm run release -- --mac       la meme chose pour macOS, construit par GitHub
 //
-// Windows et Linux ont chacun leur annonce (latest.yml, latest-linux.yml) :
-// publier l'un ne propose rien aux joueurs de l'autre.
+// Chaque systeme a son annonce (latest.yml, latest-linux.yml, latest-mac.yml) :
+// publier l'un ne propose rien aux joueurs des autres.
 //
 // Le numero se monte dans package.json ET src-tauri/Cargo.toml (build.rs refuse
 // deux versions differentes), avec une entree dans src/nouveautes.json.
@@ -36,13 +37,17 @@ const PUBLIC = 'https://hubdurp.fr/dl/launcher';
 const KEEP = 3;
 const aSec = process.argv.includes('--a-sec');
 const linux = process.argv.includes('--linux');
+const mac = process.argv.includes('--mac');
 if (!aSec && (!HOST || !REMOTE)) throw new Error('Serveur de publication inconnu : remplir tools/release.local.json');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const exe = linux ? `Launcher-HUB-du-RP-${version}-x86_64.AppImage` : `Launcher-HUB-du-RP-${version}-setup.exe`;
-const ANNONCE = linux ? 'latest-linux.yml' : 'latest.yml';
-const STABLE = linux ? 'Launcher-HUB-du-RP.AppImage' : 'Launcher-HUB-du-RP-setup.exe';
+const FIN = mac ? '-mac.tar.gz' : linux ? '-x86_64.AppImage' : '-setup.exe';
+const exe = `Launcher-HUB-du-RP-${version}${FIN}`;
+const ANNONCE = mac ? 'latest-mac.yml' : linux ? 'latest-linux.yml' : 'latest.yml';
+const STABLE = mac ? 'Launcher-HUB-du-RP.dmg' : linux ? 'Launcher-HUB-du-RP.AppImage' : 'Launcher-HUB-du-RP-setup.exe';
+// macOS s'installe depuis une image disque ; l'archive ne sert qu'aux mises a jour.
+const TELECHARGE = mac ? `Launcher-HUB-du-RP-${version}.dmg` : exe;
 const CIBLE = 'x86_64-pc-windows-msvc';
 
 function run(cmd, args, opts = {}) {
@@ -73,9 +78,18 @@ fs.mkdirSync(dist, { recursive: true });
 const produit = linux
   ? `src-tauri/target-linux/release/bundle/appimage/Launcher-HUB-du-RP_${version}_amd64.AppImage`
   : `src-tauri/target/${CIBLE}/release/bundle/nsis/Launcher - Hub du RP_${version}_x64-setup.exe`;
-const c = local.construction && { ...local.construction };
+const c = !mac && local.construction && { ...local.construction };
 if (linux && !c) throw new Error('Linux se construit sur une machine Linux avec Docker : remplir « construction »');
-if (c) {
+if (mac) {
+  // Seul un resultat construit depuis le commit present ici est accepte.
+  const lire = (cmd, args) => run(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'] }).toString().trim();
+  if (lire('git', ['status', '--porcelain'])) throw new Error('Des fichiers ne sont pas commites : GitHub a construit autre chose');
+  const commit = lire('git', ['rev-parse', 'HEAD']);
+  const [essai] = JSON.parse(lire('gh', ['run', 'list', '--repo', 'hubdurp/launcher', '--workflow', 'mac.yml', '--commit', commit, '--status', 'success', '--limit', '1', '--json', 'databaseId']));
+  if (!essai) throw new Error(`Aucune construction macOS reussie sur GitHub pour ${commit.slice(0, 7)}`);
+  for (const f of [exe, TELECHARGE]) fs.rmSync(path.join(dist, f), { force: true });
+  run('gh', ['run', 'download', String(essai.databaseId), '--repo', 'hubdurp/launcher', '--name', 'mac', '--dir', dist]);
+} else if (c) {
   if (linux) c.dir = c.dirLinux || `${c.dir}-linux`;
   const ssh = ['-p', String(c.port || 22), c.host];
   // Seuls les fichiers suivis partent : ni cles, ni reglages locaux, ni node_modules.
@@ -111,12 +125,13 @@ console.log(`Construit et signe : dist/${exe} (${(buf.length / 1048576).toFixed(
 if (aSec) process.exit(0);
 
 console.log(`Envoi de ${exe}`);
-run('scp', ['-q', path.join(dist, exe), path.join(dist, `${exe}.sig`), `${HOST}:${REMOTE}/`]);
+run('scp', ['-q', ...new Set([exe, TELECHARGE, `${exe}.sig`].map((f) => path.join(dist, f))), `${HOST}:${REMOTE}/`]);
 // Lien stable pour la page de telechargement du HUB ; puis menage des plus anciennes versions.
 run('ssh', [HOST, [
   `cd ${REMOTE}`,
-  `cp -f '${exe}' ${STABLE}`,
-  `ls -t Launcher-HUB-du-RP-*${linux ? '-x86_64.AppImage' : '-setup.exe'} | tail -n +${KEEP + 1} | while read f; do rm -f "$f" "$f.blockmap" "$f.sig"; done`,
+  `cp -f '${TELECHARGE}' ${STABLE}`,
+  `ls -t Launcher-HUB-du-RP-*${FIN} | tail -n +${KEEP + 1} | while read f; do rm -f "$f" "$f.blockmap" "$f.sig"; done`,
+  ...(mac ? [`ls -t Launcher-HUB-du-RP-*.dmg | tail -n +${KEEP + 1} | while read f; do rm -f "$f"; done`] : []),
 ].join(' && ')]);
 console.log('Annonce de la version');
 run('scp', ['-q', path.join(dist, ANNONCE), `${HOST}:${REMOTE}/${ANNONCE}`]);

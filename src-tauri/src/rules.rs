@@ -68,9 +68,9 @@ fn os_release() -> String {
     {
         crate::linux::version_systeme()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
     {
-        String::new()
+        crate::mac::version_systeme()
     }
 }
 
@@ -137,5 +137,5 @@ pub fn flatten_args(args: Option<&Value>, features: &serde_json::Map<String, Val
 
 /// `os.type() + " " + os.release()` de Node, pour l'en-tete des rapports.
 pub fn os_description() -> String {
-    format!("{} {}", if cfg!(windows) { "Windows_NT" } else if cfg!(target_os = "linux") { "Linux" } else { std::env::consts::OS }, os_release())
+    format!("{} {}", if cfg!(windows) { "Windows_NT" } else if cfg!(target_os = "linux") { "Linux" } else { "macOS" }, os_release())
 }

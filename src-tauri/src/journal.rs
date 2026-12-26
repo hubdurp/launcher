@@ -50,13 +50,8 @@ pub fn date_locale() -> String {
         };
         format!("{:02}/{:02}/{:04} {:02}:{:02}:{:02}", t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond)
     }
-    #[cfg(target_os = "linux")]
-    return crate::linux::date_locale();
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let i = iso();
-        format!("{}/{}/{} {}", &i[8..10], &i[5..7], &i[0..4], &i[11..19])
-    }
+    #[cfg(unix)]
+    crate::unix::date_locale()
 }
 
 pub fn open(dir: &Path) -> Option<PathBuf> {

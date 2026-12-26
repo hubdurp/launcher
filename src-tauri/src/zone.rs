@@ -107,7 +107,8 @@ fn creer_icone(app: &AppHandle) -> tauri::Result<TrayIcon> {
             }
         });
     if let Some(i) = crate::icone() {
-        b = b.icon(i);
+        // La barre de menus de macOS colore elle-meme les silhouettes, selon son fond.
+        b = b.icon_templated(i);
     }
     b.build(app)
 }
@@ -153,8 +154,10 @@ pub fn maj_demarrage(app: &AppHandle) {
     crate::linux::demarrage(etat::reglages(&ctx(app)).get("demarrage") == Some(&Value::Bool(true)));
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn maj_demarrage(_app: &AppHandle) {}
+#[cfg(target_os = "macos")]
+pub fn maj_demarrage(app: &AppHandle) {
+    crate::mac::demarrage(etat::reglages(&ctx(app)).get("demarrage") == Some(&Value::Bool(true)));
+}
 
 /* ---------------------------------------------------------- notification */
 
