@@ -71,6 +71,8 @@ bash tools/linux/dans-image.sh 'cargo tauri build --bundles appimage'
 
 Le fichier arrive dans `src-tauri/target-linux/release/bundle/appimage`. Pour lancer les tests sous Linux, remplace la commande entre apostrophes par `cargo test`.
 
+L'AppImage embarque la bibliothèque FreeType de l'image de construction. Avec celle des distributions récentes, le moteur de la page plante au premier emoji en couleurs (police Noto COLRv1).
+
 ### Modifier l'interface
 
 `node tools/apercu/serveur.mjs` ouvre l'interface dans un navigateur, avec des données inventées. Rien n'est à compiler. L'adresse est `http://127.0.0.1:4196/?s=nominal`. Il faut Node.js 22 ou plus récent.

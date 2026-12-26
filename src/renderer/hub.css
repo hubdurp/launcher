@@ -68,6 +68,12 @@ html.theme-clair :is(.scene .cle, .hero .play:not(.ingame), .dh-acts .dc-btn.pri
 .dc-btn.danger, .ghost.small.danger { color: var(--off); }
 .dc-btn:disabled, .ghost.small:disabled, .home-btn:disabled { opacity: .55; cursor: default; }
 .sel { padding: 0 10px; }
+/* WebKitGTK (Linux) dessine sinon ses propres listes, blanches a texte blanc. La fleche est refaite ici. */
+.sel, .packs-select, .amis-champ.amis-captures-choix {
+  -webkit-appearance: none; appearance: none; padding-right: 26px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(-45deg, transparent 50%, var(--soft) 50%);
+  background-position: right 14px center, right 10px center; background-size: 4px 4px; background-repeat: no-repeat;
+}
 .search-field { min-height: 34px; padding: 0 12px; color: var(--muted); }
 .search-field input { font: 400 13.5px var(--f); }
 .search-field input::-webkit-search-cancel-button { -webkit-appearance: none; }

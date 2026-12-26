@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.3.2",
+    "date": "2026-12-26",
+    "items": [
+      "Sur Linux, la page Amis ne bloque plus le launcher.",
+      "Sur Linux, les menus de tri et de filtre sont de nouveau lisibles."
+    ]
+  },
+  {
     "version": "0.3.1",
     "date": "2026-12-26",
     "items": [
