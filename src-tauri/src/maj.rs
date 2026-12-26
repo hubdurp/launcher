@@ -28,13 +28,17 @@ type R<T> = Result<T, String>;
 const CLE_MAJ: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMl5mLLfLCd0nI/78iNVGqgXSK79u27QWJgJgrBfo+PQ=\n-----END PUBLIC KEY-----";
 const FLUX_MAJ: &str = "https://hubdurp.fr/dl/launcher";
 /// Une annonce par systeme : les versions ne sortent pas forcement le meme jour.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 const ANNONCE: &str = "latest.yml";
+#[cfg(target_os = "macos")]
+const ANNONCE: &str = "latest-mac.yml";
 #[cfg(target_os = "linux")]
 const ANNONCE: &str = "latest-linux.yml";
 /// Seule extension acceptee pour le fichier annonce.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 const FICHIER_ADMIS: &str = r"^[\w.-]+\.exe$";
+#[cfg(target_os = "macos")]
+const FICHIER_ADMIS: &str = r"^[\w.-]+\.tar\.gz$";
 #[cfg(target_os = "linux")]
 const FICHIER_ADMIS: &str = r"^[\w.-]+\.AppImage$";
 /// Une version publiee doit arriver dans la soiree, pas le lendemain.
@@ -69,6 +73,11 @@ fn actif() -> bool {
     // Hors AppImage (paquet d'une distribution, compilation maison), rien a remplacer.
     #[cfg(target_os = "linux")]
     if crate::linux::appimage().is_none() {
+        return false;
+    }
+    // Ouverte depuis l'image disque : a deplacer dans Applications d'abord.
+    #[cfg(target_os = "macos")]
+    if crate::mac::application().is_none() {
         return false;
     }
     !cfg!(debug_assertions) || essai()
@@ -433,11 +442,16 @@ pub fn a_la_sortie(app: &AppHandle) {
         Ok(()) => journal::write("maj", &format!("AppImage remplacee ({})", if relance { "avec relance" } else { "a la fermeture" })),
         Err(e) => journal::write("maj", &format!("AppImage non remplacee : {}", net::texte_io(&e))),
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    match crate::mac::remplacer(&f, relance) {
+        Ok(()) => journal::write("maj", &format!("application remplacee ({})", if relance { "avec relance" } else { "a la fermeture" })),
+        Err(e) => journal::write("maj", &format!("application non remplacee : {}", net::texte_io(&e))),
+    }
+    #[cfg(windows)]
     lancer_installateur(&f, relance);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn lancer_installateur(f: &Path, relance: bool) {
     // Silencieux ; `/UPDATE` installe par-dessus sans demander ; `/R` relance l'application.
     let mut c = std::process::Command::new(f);
@@ -445,7 +459,6 @@ fn lancer_installateur(f: &Path, relance: bool) {
     if relance {
         c.arg("/R");
     }
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP : l'installateur survit a la fermeture du launcher.

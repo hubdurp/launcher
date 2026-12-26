@@ -73,6 +73,17 @@ Le fichier arrive dans `src-tauri/target-linux/release/bundle/appimage`. Pour la
 
 L'AppImage embarque la bibliothèque FreeType de l'image de construction. Avec celle des distributions récentes, le moteur de la page plante au premier emoji en couleurs (police Noto COLRv1).
 
+### Application pour macOS
+
+Il faut un Mac avec les outils en ligne de commande d'Xcode, Rust et Node.js :
+
+```
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cd src-tauri && npx @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
+```
+
+L'application et l'image disque arrivent dans `src-tauri/target/universal-apple-darwin/release/bundle`. L'action GitHub `macOS` fait la même construction.
+
 ### Modifier l'interface
 
 `node tools/apercu/serveur.mjs` ouvre l'interface dans un navigateur, avec des données inventées. Rien n'est à compiler. L'adresse est `http://127.0.0.1:4196/?s=nominal`. Il faut Node.js 22 ou plus récent.

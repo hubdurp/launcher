@@ -32,18 +32,14 @@ fn nom_processeur() -> Option<String> {
 
 #[cfg(target_os = "linux")]
 use crate::linux::{gpu as nom_gpu, mesure, processeur as nom_processeur};
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn nom_processeur() -> Option<String> {
-    None
-}
+#[cfg(target_os = "macos")]
+use crate::mac::{gpu as nom_gpu, mesure, processeur as nom_processeur};
 
 /// Carte graphique qui pilote un ecran : celle que le systeme utilise vraiment.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn nom_gpu() -> String {
     let mut c = std::process::Command::new("powershell.exe");
     c.args(["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_VideoController | Sort-Object { -[int64]$_.CurrentHorizontalResolution } | Select-Object -First 1 -ExpandProperty Name"]);
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000);
@@ -99,11 +95,6 @@ fn mesure(pid: u32) -> Option<(f64, u64)> {
         // Unites de 100 ns, rendues en millisecondes entieres.
         Some((((t(noyau) + t(utilisateur)) / 10_000.0).trunc(), m.WorkingSetSize as u64))
     }
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn mesure(_pid: u32) -> Option<(f64, u64)> {
-    None
 }
 
 /// Lance les mesures ; `arret` les coupe a la fin de la partie.

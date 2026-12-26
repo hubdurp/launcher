@@ -128,7 +128,7 @@ async fn hub(hub_url: &str, token: Option<&str>) -> Vec<Value> {
                 let maintenant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
                 let ecart = ((maintenant - serveur).abs() as f64 / 1000.0).round() as i64;
                 out.push(if ecart > 300 {
-                    item("Système", "Heure du PC", "ko", format!("décalée de {} min : active la mise à l'heure automatique de Windows", (ecart as f64 / 60.0).round() as i64))
+                    item("Système", "Heure du PC", "ko", format!("décalée de {} min : active la mise à l'heure automatique", (ecart as f64 / 60.0).round() as i64))
                 } else {
                     item("Système", "Heure du PC", "ok", "à l’heure")
                 });
@@ -174,9 +174,9 @@ fn memoire(alloue_go: f64) -> Value {
     let total = crate::etat::ram_totale_exacte();
     let detail = format!("{} Go alloués sur {} Go", crate::magasin::arrondi(alloue_go), crate::magasin::arrondi(total));
     if alloue_go > total - 2.0 {
-        item("Système", "Mémoire", "ko", format!("{detail} : trop, Windows n’aura plus assez"))
+        item("Système", "Mémoire", "ko", format!("{detail} : trop, le système n’aura plus assez"))
     } else if total < 8.0 {
-        item("Système", "Mémoire", "warn", format!("{detail} : un PC de moins de 8 Go sera juste pour un modpack"))
+        item("Système", "Mémoire", "warn", format!("{detail} : moins de 8 Go, ce sera juste pour un modpack"))
     } else {
         item("Système", "Mémoire", "ok", detail)
     }
